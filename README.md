@@ -1,4 +1,4 @@
-# BitTool Signer for iOS · 1.1.0
+# BitTool Signer for iOS · 1.3.0
 
 **BitTool Signer** is an offline, air-gapped transaction signer published by BITTOOL PTE. LTD., meant to be used alongside **BitTool Wallet**: [bittool.com](https://bittool.com) · [bittool.com/signer](https://bittool.com/signer) · [bittool.com/wallet](https://bittool.com/wallet). Both apps share one mark; the signer uses the dark version and the wallet the light one. This repository is the app's source: [github.com/bitbill/bittool-signer-ios](https://github.com/bitbill/bittool-signer-ios).
 
@@ -65,17 +65,17 @@ Four tabs: **Wallets · Scan · Activity · Settings**.
 
 - Backing up the recovery phrase: the top switches between **Words** and **QR**. Words, the QR code and the recovery cards are all concealed by default and reveal on a tap, then re-conceal immediately on a screenshot, a move to the background, or a screen recording. The QR code is a plaintext phrase QR, meant only for moving to another device of your own in private; it cannot be saved or shared. **Recovery Cards** splits the phrase across three cards, each hiding a third, so any two reconstruct it — with a warning at 12 and 15 words that a single card gives away too much. **Security Tips** collects the warnings in one place. The check at the end conceals most words and leaves 4–5 blanks to fill in order from a shuffled set.
 
-- Importing accepts all 10 BIP39 languages: English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Italiano, Čeština, Português. The language is detected and the checksum validated as you type; Spanish and French work without accents, Chinese without spaces. When one set of words is valid in two languages — which would produce two different wallets — the app asks which language the backup was written in. Candidate words appear above the keyboard, and phrase QR codes (including the app's own) and SeedQR are both accepted.
+- Importing has two backup types, **BIP39** (the default) and **SLIP-39**. BIP39 accepts all 10 languages: English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Italiano, Čeština, Português. The language is detected and the checksum validated as you type; Spanish and French work without accents, Chinese without spaces. When one set of words is valid in two languages — which would produce two different wallets — the app asks which language the backup was written in. Candidate words appear above the keyboard, and phrase QR codes (including the app's own) and SeedQR are both accepted. SLIP-39 accepts a backup with a single share, 20 or 33 words, such as a Trezor single-share backup, with its optional passphrase (which opens a Trezor hidden wallet); the wallet starts from the same seed as the Trezor, so the standard derivation paths give the same addresses. Backups split into several shares are not accepted yet.
 
 Network icons for BTC, ETH, BNB Chain, Arbitrum, Base, TRON and Solana, and the app icon itself, are redrawn as vectors (see [design/Brand.md](design/Brand.md)). The remaining token icons come from verified official sources and CoinMarketCap listing images, deduplicated by content and packed into a single file (see [docs/TokenRegistrySources.md](docs/TokenRegistrySources.md)).
 
 ## The security model, in brief
 
 - Every wallet is encrypted on its own: PBKDF2-HMAC-SHA256 at 600,000 iterations, then AES-256-GCM, then an outer layer under a device key that never leaves this device's Keychain. Vault format 2 authenticates the stored header bytes as they are.
-- The Terms of Use and Privacy Policy (v1.1, English) are bundled and read inside Settings › About and from the welcome page. No browser is opened.
+- The Terms of Use (v1.2) and Privacy Policy (v1.1), in English, are bundled and read inside Settings › About and from the welcome page. No browser is opened.
 - Addresses and pairing read only the local public index; they never unlock the seed. That file is authenticated with HMAC-SHA256 under a Keychain key, and if it is tampered with or missing the wallet enters Repair, which rebuilds it after one password entry.
 - Scan → parse locally → match the wallet by public key → fix the signing task → enter the password per task. There is no manual choice of signing wallet, no global unlock and no password-free signing.
-- The BIP39 seed is computed natively with CommonCrypto and then handed to the engine. Every engine operation that touches a secret or untrusted input runs in a fresh JavaScriptCore context, and Release builds expose only a fixed allowlist of operations.
+- The seed is computed natively — the BIP39 seed with CommonCrypto, or a SLIP-39 share's master secret — and then handed to the engine. Every engine operation that touches a secret or untrusted input runs in a fresh JavaScriptCore context, and Release builds expose only a fixed allowlist of operations.
 - App Lock is optional and off by default. It protects the interface and never authorizes a signature. It re-authenticates on a cold launch, or after 120 seconds in the background — a timer that keeps counting while the device sleeps. Moving to the background immediately clears passwords, risk acknowledgements and any revealed phrase.
 
 The full account is in [docs/Security.md](docs/Security.md).
@@ -89,7 +89,7 @@ The full account is in [docs/Security.md](docs/Security.md).
 - [Protocols, export semantics and compatibility evidence](docs/Compatibility.md)
 - [Engine API and tests](engine/README.md)
 - [Token registry sources and selection](docs/TokenRegistrySources.md) · [wallet icon sources](docs/WalletLogoSources.md)
-- [1.1.0 release notes](docs/Release-Notes-1.1.0.md) · [1.0.0 release acceptance](docs/Release-1.0.0.md)
+- Release notes: [1.3.0](docs/Release-Notes-1.3.0.md) · [1.1.0](docs/Release-Notes-1.1.0.md) · [1.0.0 release acceptance](docs/Release-1.0.0.md)
 - [Brand and icons](design/Brand.md)
 
 Older reports under `docs/validation` are kept as history and do not describe the current state.

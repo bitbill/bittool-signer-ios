@@ -61,11 +61,12 @@ if (!main && process.env.REVIEW_TEXT_DIR) {
 
 /** Whole string literals in the engine source that a person can be shown even if
  * no test produces them: every literal that starts with a severity marker, and —
- * listed separately as `refusalSource`, which the native test reports but does
- * not require — the message of every check()/ensure()/fail() and engine or
- * protocol error. Most of those guard malformed CBOR or UR framing that no real
- * wallet sends; the refusals the tests do reach are required. A literal with
- * ${…} in it is a template, and is left to the tests that fill it. */
+ * listed separately as `refusalSource` — the message of every check()/ensure()/
+ * fail() and engine or protocol error. A refusal is often the only text on screen,
+ * so the native test requires every one of them in every language, including the
+ * guards for malformed CBOR or UR framing that no real wallet sends. A literal with
+ * ${…} in it, or one that is part of a concatenation, is a template, and is left
+ * to the tests that fill it. */
 function* sourceText() {
   const files = ['protocols.js', ...readdirSync(join(engine, 'src')).filter(f => f.endsWith('.js')).map(f => join('src', f))];
   for (const file of files) {
@@ -74,6 +75,9 @@ function* sourceText() {
     let m;
     while ((m = literal.exec(text))) {
       if (m[2].includes('${')) continue;
+      // A piece of a concatenation ('This message is ' + n + …) is not a sentence anyone
+      // sees on its own; the assembled message travels as a %@ template.
+      if (/\+\s*$/.test(text.slice(Math.max(0, m.index - 3), m.index)) || /^\s*\+/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 3))) continue;
       const value = m[2].replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, '$1');
       const line = text.slice(text.lastIndexOf('\n', m.index) + 1, m.index);
       if (/^(HIGH RISK|HIGH FEE):|^UNLIMITED/.test(value) && /[.)]$/.test(value)) yield ['warning', value];

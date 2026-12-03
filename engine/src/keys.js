@@ -20,13 +20,16 @@ export function withSeed(mnemonic,passphrase,fn) {
   const seed=mnemonicToSeedSync(m,passphrase??''); const root=HDKey.fromMasterSeed(seed);
   try{return fn(seed,root);}finally{seed.fill(0);root.wipePrivateData();}
 }
-/** The host may supply the 64-byte BIP39 seed it derived natively (PBKDF2-HMAC-SHA512,
- * 2048 rounds) instead of the phrase; interpreted JavaScript PBKDF2 is very slow on iOS.
- * Every signing path still re-derives and checks keys against the fixed plan. */
+/** The host may supply the seed it derived natively instead of the phrase; interpreted
+ * JavaScript PBKDF2 is very slow on iOS. That is the 64-byte BIP39 seed (PBKDF2-HMAC-SHA512,
+ * 2048 rounds), or the 16- or 32-byte master secret of a SLIP-39 backup, which SLIP-39 uses
+ * as the BIP32 seed directly, as Trezor does. BIP32 allows 16 to 64 bytes; only these three
+ * lengths come from a real backup. Every signing path still re-derives and checks keys
+ * against the fixed plan. */
 export function withSeedInput({mnemonic,passphrase,seed},fn) {
   if(seed===undefined)return withSeed(mnemonic,passphrase,fn);
   check(mnemonic===undefined&&passphrase===undefined,'SEED','Provide either a seed or a recovery phrase, not both.');
-  check(typeof seed==='string'&&/^[0-9a-f]{128}$/i.test(seed),'SEED','Invalid wallet seed.');
+  check(typeof seed==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{128})$/i.test(seed),'SEED','Invalid wallet seed.');
   const bytes=hexToBytes(seed,64),root=HDKey.fromMasterSeed(bytes);
   try{return fn(bytes,root);}finally{bytes.fill(0);root.wipePrivateData();}
 }

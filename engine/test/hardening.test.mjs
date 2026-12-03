@@ -1,6 +1,7 @@
 // Regression tests for the 2026-09-21 security review (F1–F18) and engine
 // performance changes. Public test mnemonics and synthetic requests only.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { Transaction, Interface, TypedDataEncoder, verifyTypedData, keccak256, concat as hexConcat, getBytes } from 'ethers';
 import { EthSignRequest, ETHSignature } from '@keystonehq/bc-ur-registry-eth';
@@ -289,3 +290,42 @@ test('Native seed input derives the same public index and signatures as the phra
   const request = { chain: 'evm', kind: 'personal', path: "m/44'/60'/0'/0/0", address: signer, message: '0x' + Buffer.from('seed path').toString('hex') };
   assert.equal(sign(request, { useSeed: true }).result.signature, sign(request).result.signature);
 });
+
+// Compute Budget as Agave validates it (compute-budget-instruction): 1 RequestHeapFrame
+// and 4 SetLoadedAccountsDataSizeLimit used to refuse the whole transaction, although
+// wallets send them; a Jupiter swap on mainnet carries opcode 4.
+test('Solana Compute Budget heap frame and loaded-data limit are decoded, never refused', () => {
+  const ix = (op, value, width = 4) => ({ p: 3, a: [], d: cat(new Uint8Array([op]), width === 8 ? u64(value) : u32(value)) });
+  const send = { p: 2, a: [0, 1], d: cat(u32(2), u64(1)) };
+  const review = (...ixs) => call('review', { request: solMessage([me, key(3), SYSTEM, COMPUTE], 1, 0, 2, [...ixs, send]) });
+  const field = (r, label) => r.fields.find(f => f.label.endsWith('· ' + label))?.value;
+  const both = review(ix(1, 256 * 1024), ix(4, 4_071_882), ix(2, 200_000), ix(3, 1000, 8));
+  assert.equal(field(both, 'Heap frame size (bytes)'), '262144');
+  assert.equal(field(both, 'Loaded accounts data size limit (bytes)'), '4071882');
+  assert.equal(both.decodeStatus, 'fullyDecoded');
+  assert.notEqual(both.riskLevel, 'high', 'limits only: no risk of their own');
+  // Neither changes the fee: only the unit limit times the unit price does.
+  assert.equal(field(both, 'Maximum priority fee (SOL)'), field(review(ix(2, 200_000), ix(3, 1000, 8)), 'Maximum priority fee (SOL)'));
+  // Agave's ranges: a heap frame is a multiple of 1 KiB from 32 to 256 KiB; the data limit is not zero.
+  for (const bad of [0, 1024, 32 * 1024 + 1, 257 * 1024]) assert.throws(() => review(ix(1, bad)), /Invalid heap frame size/, String(bad));
+  assert.equal(field(review(ix(1, 32 * 1024)), 'Heap frame size (bytes)'), '32768');
+  assert.throws(() => review(ix(4, 0)), /Invalid loaded accounts data size limit/);
+  // The same kind twice is refused, as the network does.
+  assert.throws(() => review(ix(4, 1000), ix(4, 2000)), /Duplicate compute budget instruction/);
+  assert.throws(() => review(ix(1, 64 * 1024), ix(1, 64 * 1024)), /Duplicate compute budget instruction/);
+  // 0 is a retired variant the network rejects; it is refused with a sentence a person can read.
+  assert.throws(() => review({ p: 3, a: [], d: cat(new Uint8Array([0]), u32(1), u32(1)) }), /retired compute budget instruction/);
+  // A newer instruction is shown as raw bytes, never guessed at and never a refusal.
+  const newer = review({ p: 3, a: [], d: new Uint8Array([9, 1, 2]) });
+  assert.equal(newer.riskLevel, 'high');
+  assert.ok(newer.fields.some(f => f.label.endsWith('· Exact instruction bytes')));
+});
+
+test('A mainnet Jupiter swap with Compute Budget opcode 4 is reviewed, not refused', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/solana-mainnet-compute-budget-4.json', import.meta.url), 'utf8'));
+  const r = call('review', { request: { chain: 'solana', kind: 'transaction', message: fixture.message } });
+  assert.ok(r.fields.some(f => f.label.endsWith('· Loaded accounts data size limit (bytes)') && f.value === '4071882'));
+  assert.equal(r.riskLevel, 'high', 'it loads accounts from a lookup table, which always needs the acknowledgement');
+  assert.deepEqual([r.contract.known, r.contract.name], [true, 'Jupiter Aggregator v6 (swap program)']);
+});
+

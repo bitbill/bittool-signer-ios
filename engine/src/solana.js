@@ -372,7 +372,17 @@ function instruction(program,a,data,signers){
       // a[2] for mint a[3]. Only an account proven here may later stand in for its
       // owner as a recipient: an unproven one could name any owner at all.
       else extra.ata={ata:a[1],owner:a[2],mint:a[3],tokenProgram:a[5]};}}
-  else if(program===COMPUTE){count(0);const opcode=r.u8();if(opcode===2){const units=r.u32();check(units>0&&units<=1400000,'FEE','Invalid compute unit limit.');fields.push(field('Compute unit limit',units));}else if(opcode===3)fields.push(field('Compute unit price (micro-lamports)',r.u64()));else fail('UNSUPPORTED','Unsupported compute budget instruction.');}
+  // Compute Budget, as Agave validates it (compute-budget-instruction): 1 RequestHeapFrame(u32),
+  // 2 SetComputeUnitLimit(u32), 3 SetComputeUnitPrice(u64), 4 SetLoadedAccountsDataSizeLimit(u32),
+  // each little-endian with nothing after it. 1 and 4 set limits only and never change the fee.
+  // 0 is a retired variant the network rejects; anything newer is shown as raw bytes.
+  else if(program===COMPUTE){count(0);const opcode=r.u8();
+    if(opcode===1){const bytes=r.u32();check(bytes>=32768&&bytes<=262144&&bytes%1024===0,'INSTRUCTION','Invalid heap frame size: it must be a multiple of 1024 bytes from 32 KiB to 256 KiB.');fields.push(field('Heap frame size (bytes)',bytes));}
+    else if(opcode===2){const units=r.u32();check(units>0&&units<=1400000,'FEE','Invalid compute unit limit.');fields.push(field('Compute unit limit',units));}
+    else if(opcode===3)fields.push(field('Compute unit price (micro-lamports)',r.u64()));
+    else if(opcode===4){const bytes=r.u32();check(bytes>0,'INSTRUCTION','Invalid loaded accounts data size limit: it must be greater than zero.');fields.push(field('Loaded accounts data size limit (bytes)',bytes));}
+    else if(opcode===0)fail('UNSUPPORTED','This transaction uses a retired compute budget instruction that the Solana network no longer accepts.');
+    else opaque();}
   else if(program===MEMO){check(data.length<=512,'LIMIT','Memo is too large.');fields.push(field('Memo',JSON.stringify(text(data))));r.pos=data.length;}
   else if(program===STAKE){const opcode=r.u32();fields.push(field('Stake accounts',a.join('\n')));
     // Authorize carries the new authority in its data; AuthorizeChecked has it sign
@@ -631,8 +641,17 @@ export function parseSolana(request){
   const summary=controls.length?(controls.length===1?controls[0].summary:controls.length+' permission changes')+alsoMoved:burns.length?`Burn ${burnGroups.slice(0,3).map(burnTotal).join(' + ')}`+(burnGroups.length>3?` and ${burnGroups.length-3} more assets`:'')+(rest?` and ${rest} transfer${rest>1?'s':''}`:''):markets.length&&!movements.length?'NFT marketplace action (not decoded)':single?(hint?.summary??`${single.amount} ${single.symbol}`):movements.length>1?`${movements.length} transfers`:instructions.length===1?(actions[0]?.action??'1 instruction'):`${instructions.length} instructions`;
   // The Activity record says the same as the headline: what was decoded, and that something was not.
   const fullSummary=undecodedDisplay?summary+` and ${undecoded} undecoded instruction${undecoded>1?'s':''}`:summary;
+  // The contract notice, as for EVM and TRON: which program this transaction hands
+  // control to. The first top-level program the bundled library does not list; or,
+  // when every one is listed, the first that is not infrastructure (System, Token,
+  // Compute Budget, Memo …), so a plain transfer gets no notice. A program from a
+  // lookup table has no identity here (Solana does not allow one anyway). The notice
+  // names a deployment and nothing else: risk, decode status and warnings stand.
+  const described=instructions.map(ix=>keys[ix.programIndex]).filter(program=>!isLookup(program))
+    .map(program=>describeContract('solana',undefined,program,'contract'));
+  const contract=described.find(c=>!c.known)??described.find(c=>c.category!=='infra');
   const title=instructions.length===1&&actions[0]?.action==='proposal approve'?'Approve a multisig proposal':'Sign Solana transaction';
   const asset=single&&assets.length===1&&single.symbol===assets[0].symbol?assets[0]:undefined;
-  return {bytes,keys,required,signatures,signingBytesDigest:bytesToHex(sha256(bytes)),review:reviewResult(request,title,fullSummary,fields,[...new Set(warnings)],{decodeStatus,riskLevel,network:NETWORK,display,...(asset?{asset}:{})})};
+  return {bytes,keys,required,signatures,signingBytesDigest:bytesToHex(sha256(bytes)),review:reviewResult(request,title,fullSummary,fields,[...new Set(warnings)],{decodeStatus,riskLevel,network:NETWORK,display,...(asset?{asset}:{}),...(contract?{contract}:{})})};
 }
 export function signSolana(request,seed,root,task){const p=parseSolana(request),target=task?.targets?.[0],path=target?.path??request.path??PATHS.solana;if(task)check(task.targets?.length===1,'SIGNER','A Solana task requires one signer.');return withKey(seed,root,'solana',path,(key,pub)=>{const address=base58.encode(pub);if(target?.publicKey)check(equal(pub,hexToBytes(target.publicKey,32)),'SIGNER','Solana task key differs from the decrypted wallet.');if(target?.address)check(address===target.address,'SIGNER','Solana task address mismatch.');if(request.address)check(address===request.address,'SIGNER','Requested Solana signer does not match this wallet.');const slot=p.keys?p.keys.slice(0,p.required).indexOf(address):-1;if(p.keys){check(slot>=0,'SIGNER','This wallet is not a required signer in the transaction.');if(target)check(target.signerSlot===slot,'SIGNER','Solana signer slot differs from the signing task.');}const sig=ed25519.sign(p.bytes,key);check(ed25519.verify(sig,p.bytes,pub),'SIGNATURE','Signature verification failed.');const result={chain:'solana',requestHash:p.review.requestHash,address,publicKey:bytesToHex(pub),signature:bytesToHex(sig)};if(p.keys){const signatures=p.signatures.map(s=>s?fromBase64(s,64):new Uint8Array(64));check(signatures[slot].every(b=>b===0),'SIGNATURE','This Solana signer slot is already populated.');signatures[slot]=sig;result.signatures=signatures.map(toBase64);result.serializedTransaction=toBase64(concat(short(p.required),...signatures,p.bytes));result.signerIndex=slot;}return result;});}

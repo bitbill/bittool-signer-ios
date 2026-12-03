@@ -116,8 +116,8 @@ test('Solana instructions name a program the library knows, and say nothing extr
   assert.equal(raydium.riskLevel, 'high');
   assert.equal(raydium.decodeStatus, 'opaque');
 
-  // An address nobody published: named programs say nothing, and no warning is
-  // invented beyond the one the undecoded instruction already carries.
+  // An address nobody published: no Details line, and no warning beyond the one
+  // the undecoded instruction already carries.
   const unlisted = parseSolana(build(base58.encode(new Uint8Array(32).fill(7)), new Uint8Array([9]))).review;
   assert.deepEqual(names(unlisted), []);
   assert.equal(unlisted.warnings.filter(w => w.includes('known public contracts')).length, 0);
@@ -128,4 +128,65 @@ test('Solana instructions name a program the library knows, and say nothing extr
   const memo = parseSolana(build('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', utf8('hello'))).review;
   assert.deepEqual(names(memo), []);
   assert.ok(memo.fields.some(f => f.label.endsWith('Memo')));
+});
+
+// The contract notice on Solana, as on EVM and TRON: which program the transaction
+// hands control to. The first top-level program the library does not list; or, when
+// all are listed, the first that is not infrastructure; nothing for a plain transfer.
+test('A Solana transaction carries the contract notice for the program it hands control to', async () => {
+  const { parseSolana } = await import('../src/solana.js');
+  const { base58 } = await import('@scure/base');
+  const { short, toBase64 } = await import('../src/util.js');
+  const PAYER = base58.encode(new Uint8Array(32).fill(9)), TABLE = new Uint8Array(32).fill(14);
+  const SYSTEM = '11111111111111111111111111111111', COMPUTE = 'ComputeBudget111111111111111111111111111111';
+  const MEMO_V1 = 'Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo', STAKE = 'Stake11111111111111111111111111111111111111';
+  const JUP6 = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4', UNKNOWN = base58.encode(new Uint8Array(32).fill(7));
+  const le = (n, size) => { const b = new Uint8Array(size); let v = BigInt(n); for (let i = 0; i < size; i++) { b[i] = Number(v & 255n); v >>= 8n; } return b; };
+  const compute = [{ program: COMPUTE, data: concat(new Uint8Array([2]), le(200000, 4)) }, { program: COMPUTE, data: concat(new Uint8Array([3]), le(1000, 8)) }];
+  const call = (program, accounts = []) => ({ program, accounts, data: new Uint8Array([9, 9]) });
+  const transfer = { program: SYSTEM, accounts: [PAYER, base58.encode(new Uint8Array(32).fill(5))], data: concat(le(2, 4), le(1000, 8)) };
+  // A message with these top-level instructions; `loaded` accounts come from one lookup table (v0).
+  const review = (ixs, { loaded = [] } = {}) => {
+    const programs = [...new Set(ixs.map(ix => ix.program))], keys = [PAYER];
+    for (const ix of ixs) for (const a of ix.accounts ?? []) if (!keys.includes(a) && !programs.includes(a) && !loaded.includes(a)) keys.push(a);
+    const readonly = programs.filter(p => !keys.includes(p)); keys.push(...readonly);
+    const all = [...keys, ...loaded], at = x => all.indexOf(x);
+    const body = [new Uint8Array([1, 0, readonly.length]), short(keys.length), ...keys.map(k => base58.decode(k)), new Uint8Array(32).fill(8), short(ixs.length),
+      ...ixs.flatMap(ix => [new Uint8Array([at(ix.program)]), short((ix.accounts ?? []).length), new Uint8Array((ix.accounts ?? []).map(at)), short(ix.data.length), ix.data])];
+    const message = loaded.length
+      ? concat(new Uint8Array([0x80]), ...body, short(1), TABLE, short(loaded.length), new Uint8Array(loaded.map((_, i) => i)), short(0))
+      : concat(...body);
+    return parseSolana({ chain: 'solana', kind: 'transaction', message: toBase64(message) }).review;
+  };
+  const known = (r, name) => assert.deepEqual([r.contract?.known, r.contract?.role, r.contract?.name], [true, 'contract', name], JSON.stringify(r.contract));
+
+  // 1. Compute Budget twice, then Jupiter v6: the known card, named as the library names it.
+  const jupiter = review([...compute, call(JUP6)]);
+  known(jupiter, 'Jupiter Aggregator v6 (swap program)');
+  assert.deepEqual([jupiter.contract.address, jupiter.contract.protocol, jupiter.contract.category], [JUP6, 'Jupiter', 'aggregator']);
+  // 2. An unlisted program instead: the unlisted card, for that program.
+  const unknown = review([...compute, call(UNKNOWN)]);
+  assert.deepEqual(unknown.contract, { address: UNKNOWN, role: 'contract', known: false });
+  // The card adds nothing else: no warning about the library, the same risk and status.
+  assert.equal(unknown.warnings.filter(w => w.includes('known public contracts')).length, 0);
+  assert.deepEqual([unknown.riskLevel, unknown.decodeStatus], ['high', 'opaque']);
+  // 3. A plain SOL transfer, and 4. Compute Budget with a v1 memo: infrastructure only, no card.
+  assert.equal(review([transfer]).contract, undefined);
+  assert.equal(review([...compute, { program: MEMO_V1, data: utf8('hi') }]).contract, undefined);
+  // 5. Jupiter and an unlisted program together: the unlisted one, in either order.
+  assert.equal(review([call(JUP6), call(UNKNOWN)]).contract.known, false);
+  assert.equal(review([call(UNKNOWN), call(JUP6)]).contract.address, UNKNOWN);
+  // 6. A v0 message with a lookup table: programs are always static keys, so the card stands.
+  known(review([...compute, call(JUP6, [base58.encode(new Uint8Array(32).fill(21))])], { loaded: [base58.encode(new Uint8Array(32).fill(21))] }), 'Jupiter Aggregator v6 (swap program)');
+  // 7. The DEX programs wallets meet most.
+  for (const [program, name] of [['675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8', 'Raydium AMM v4'], ['CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', 'Raydium CLMM'],
+    ['CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', 'Raydium CPMM'], ['routeUGWgWzqBWFcrCfv8tritsqukccJPu3q5GPP3xS', 'Raydium AMM Routing'],
+    ['whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc', 'Orca Whirlpools'], ['LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo', 'Meteora DLMM'],
+    ['6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', 'Pump.fun bonding curve program']]) known(review([...compute, call(program)]), name);
+  // A program this engine decodes counts too: native staking names the Stake Program.
+  const stake = review([{ program: STAKE, accounts: [base58.encode(new Uint8Array(32).fill(31)), PAYER], data: le(5, 4) }]);
+  assert.deepEqual([stake.contract?.name, stake.contract?.category], ['Stake Program', 'staking']);
+  // A message is not a contract call.
+  const message = parseSolana({ chain: 'solana', kind: 'message', message: toBase64(utf8('Sign in to example.com')) }).review;
+  assert.equal(message.contract, undefined);
 });

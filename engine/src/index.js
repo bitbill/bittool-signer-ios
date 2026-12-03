@@ -13,7 +13,7 @@ import { signKhV2 } from './kh2.js';
 const PARSERS={bitcoin:parseBitcoin,evm:parseEVM,tron:parseTron,solana:parseSolana};
 const SIGNERS={bitcoin:signBitcoin,evm:signEVM,tron:signTron,solana:signSolana};
 export function capabilities(){return {
-  version:'1.1.0',offline:true,chains:['bitcoin','evm','tron','solana'],
+  version:'1.3.0',offline:true,chains:['bitcoin','evm','tron','solana'],
   protocols:['crypto-psbt','eth-sign-request/eth-signature','sol-sign-request/sol-signature','tron-sign-request/tron-signature','BBQR PSBT','bittool-signer-wallet v2'],
   authorization:'Public-index resolution with fixed, independently authorized wallet tasks',
   walletIdentity:{format:'KH v2',message:'OwnbitAuth:v2:epoch=<N>',path:"m/44'/0'/0'/0/1000000000",signature:'Bitcoin Signed Message, ECDSA secp256k1, RFC 6979, low-S, compressed header',restriction:'Only that exact sentence can be signed; arbitrary text is not accepted'},

@@ -15,7 +15,8 @@ struct LegalDocumentTests {
         let url = try #require(Bundle.main.url(forResource: document.resource, withExtension: "txt"),
                                "\(document.title) must ship with the app.")
         let text = try String(contentsOf: url, encoding: .utf8)
-        #expect(text.hasPrefix(document.title + "\nVersion 1.1 · Effective "))
+        let version = document == .terms ? "1.2" : "1.1"
+        #expect(text.hasPrefix(document.title + "\nVersion \(version) · Effective "))
         let addresses = text.matches(of: /https?:\/\/[^\s]+/).map { String($0.output) }
         #expect(Set(addresses).isSubset(of: ["https://bittool.com/signer"]), "Only our own contact address may appear: \(addresses)")
         #expect(text.contains("BITTOOL PTE. LTD."), "\(document.title) must name the publisher.")
@@ -32,7 +33,7 @@ struct LegalDocumentTests {
         #expect(blocks.allSatisfy { !$0.text.isEmpty && !$0.text.hasPrefix("## ") && !$0.text.hasPrefix("- ") })
         // The title belongs to the navigation bar; the version line leads the page.
         #expect(!blocks.contains { $0.text == document.title })
-        #expect(blocks.first?.kind == .version && blocks.first?.text.hasPrefix("Version 1.1 ") == true)
+        #expect(blocks.first?.kind == .version && blocks.first?.text.hasPrefix("Version \(version) ") == true)
         #expect(blocks.filter { $0.kind == .version }.count == 1)
 
         let placeholders = text.matches(of: /\[[^\]]+\]/).map { String($0.output) }
@@ -56,6 +57,18 @@ extension LegalDocumentTests {
                                               title: "Doc")
         #expect(parsed.map(\.text) == ["Version 1.1 · Effective today", "Contact", "first line", "second paragraph wrapped on"])
         #expect(parsed.map(\.kind) == [.version, .heading, .paragraph, .paragraph])
+    }
+
+    /// Bold is drawn as bold, not as asterisks, and nothing becomes a link.
+    @Test func boldIsDrawnAndNothingLinks() {
+        let styled = LegalDocumentView.styled("**zero**, see https://bittool.com/signer or [here](https://example.com)")
+        #expect(!String(styled.characters).contains("*"))
+        #expect(styled.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        #expect(styled.runs.allSatisfy { $0.link == nil })
+        // Every bold phrase in the bundled terms parses.
+        for block in LegalDocumentView.blocks(of: .terms) where block.text.contains("**") {
+            #expect(!String(LegalDocumentView.styled(block.text).characters).contains("**"), "\(block.text)")
+        }
     }
 
     @Test func aWrappedParagraphStaysOneBlock() throws {

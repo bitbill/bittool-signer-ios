@@ -7,6 +7,8 @@ import SwiftUI
 struct ProtectedRecoveryPhrase: View {
     let words: [String]
     var passphrase = ""
+    /// A SLIP-39 backup's passphrase is not a BIP39 one, and is not called that.
+    var isSLIP39 = false
     @ObservedObject var privacy: RecoveryPrivacySession
     var onReveal: () -> Void = {}
 
@@ -17,7 +19,7 @@ struct ProtectedRecoveryPhrase: View {
                     .transition(.opacity)
                 if !passphrase.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("BIP39 passphrase · back up separately", systemImage: "key")
+                        Label(isSLIP39 ? "Passphrase · back up separately" : "BIP39 passphrase · back up separately", systemImage: "key")
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         Text(verbatim: passphrase)
                             .font(.body.monospaced())
@@ -217,20 +219,42 @@ struct RecoveryPhraseInput: View {
     }
 }
 
+/// The words typed so far for a SLIP-39 share, checked against its wordlist.
+struct SLIP39Draft {
+    let words: [String]
+    let unknownWords: [String]
+    /// The trailing word while it is still being typed.
+    let partialWord: String?
+    /// The words already form a share that restores the wallet on its own.
+    let isComplete: Bool
+
+    init(_ text: String) {
+        words = SLIP39.normalizedWords(text)
+        let endsInWord = text.last.map { !$0.isWhitespace } ?? false
+        partialWord = endsInWord ? words.last : nil
+        let last = words.count - 1
+        unknownWords = words.enumerated().filter { offset, word in
+            !SLIP39.isWord(word) && !(offset == last && endsInWord && !SLIP39.suggestions(prefix: word, limit: 1).isEmpty)
+        }.map(\.element)
+        isComplete = SLIP39.isSingleShare(text)
+    }
+}
+
 /// Live word count, detected language and dictionary check, shown above the
 /// phrase editor so it stays visible while the keyboard is up.
 struct RecoveryPhraseStatus: View {
     let text: String
+    var format: RecoveryPhraseKind = .bip39
 
     var body: some View {
-        let draft = RecoveryPhraseDraft(text)
+        let state = format == .slip39 ? slip39State : bip39State
         let indicator = HStack(spacing: 6) {
-            Image(systemName: draft.unknownWords.isEmpty ? (draft.looksComplete ? "checkmark.circle.fill" : "text.word.spacing") : "exclamationmark.circle.fill")
-                .foregroundStyle(draft.unknownWords.isEmpty ? (draft.looksComplete ? Palette.success : Color.secondary) : Palette.danger)
+            Image(systemName: state.unknown ? "exclamationmark.circle.fill" : (state.complete ? "checkmark.circle.fill" : "text.word.spacing"))
+                .foregroundStyle(state.unknown ? Palette.danger : (state.complete ? Palette.success : Color.secondary))
                 .accessibilityHidden(true)
-            Text(status(draft))
+            Text(state.text)
                 .font(.footnote)
-                .foregroundStyle(draft.unknownWords.isEmpty ? Color.secondary : Palette.danger)
+                .foregroundStyle(state.unknown ? Palette.danger : Color.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -251,6 +275,26 @@ struct RecoveryPhraseStatus: View {
         .accessibilityIdentifier("recovery.status")
     }
 
+    private var bip39State: (text: String, unknown: Bool, complete: Bool) {
+        let draft = RecoveryPhraseDraft(text)
+        return (status(draft), !draft.unknownWords.isEmpty, draft.looksComplete)
+    }
+
+    private var slip39State: (text: String, unknown: Bool, complete: Bool) {
+        let draft = SLIP39Draft(text)
+        if !draft.unknownWords.isEmpty {
+            let words = draft.unknownWords.prefix(2).map { "“\($0)”" }.joined(separator: ", ")
+            return (String(localized: "Unknown: \(words)", bundle: AppText.bundle), true, false)
+        }
+        switch draft.words.count {
+        case 0: return (String(localized: "20 or 33 words · SLIP-39", bundle: AppText.bundle), false, false)
+        case 1: return (String(localized: "1 word", bundle: AppText.bundle), false, false)
+        default:
+            let count = String(localized: "\(draft.words.count) words", bundle: AppText.bundle)
+            return (draft.isComplete ? count + " · SLIP-39" : count, false, draft.isComplete)
+        }
+    }
+
     /// Built outside a `Text` literal, so it is localized against the chosen
     /// language's bundle rather than a `LocalizedStringKey`.
     private func status(_ draft: RecoveryPhraseDraft) -> String {
@@ -269,22 +313,25 @@ struct RecoveryPhraseStatus: View {
     }
 }
 
-/// Dictionary completions for the word being typed, in the detected language.
+/// Dictionary completions for the word being typed, in the detected language,
+/// or from the SLIP-39 wordlist.
 struct RecoveryPhraseAssistant: View {
     @Binding var text: String
+    var format: RecoveryPhraseKind = .bip39
 
     var body: some View {
         let draft = RecoveryPhraseDraft(text)
+        let partial = format == .slip39 ? SLIP39Draft(text).partialWord : draft.partialWord
         let list = BIP39.wordlist(draft.language ?? .english)
-        let suggestions = draft.partialWord.map { list.suggestions(for: $0, limit: 5) } ?? []
-        let completed = draft.partialWord.map { list.contains($0) } ?? false
+        let suggestions = partial.map { format == .slip39 ? SLIP39.suggestions(prefix: $0, limit: 5) : list.suggestions(for: $0, limit: 5) } ?? []
+        let completed = partial.map { format == .slip39 ? SLIP39.isWord($0) : list.contains($0) } ?? false
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                if draft.language?.isChinese == true {
+                if format == .bip39, draft.language?.isChinese == true {
                     Text("Each Chinese word is one character").font(.footnote).foregroundStyle(.secondary)
                 } else if suggestions.isEmpty || (completed && suggestions.count == 1) {
                     if !completed {
-                        Text(draft.partialWord == nil ? "Type a word to see suggestions" : "No matching word")
+                        Text(partial == nil ? "Type a word to see suggestions" : "No matching word")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {

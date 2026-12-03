@@ -119,6 +119,23 @@ test('Every form of an assembled warning has a translation key', () => {
   }
 });
 
+/** Refusals assembled from a value, and the %@ template that translates each. */
+const ASSEMBLED_REFUSALS = [
+  { file: 'src/solana.js', piece: "'This message is '+bytes.length+' bytes.", template: 'This message is %@ bytes. BitTool Signer signs messages of up to 1024 bytes, which is far more than a sign-in or ownership message needs; anything larger is refused because it is usually transaction data in disguise.' },
+  { file: 'protocols.js', piece: "'Missing Bitcoin account for ' + profile", template: 'Missing Bitcoin account for %@' },
+  { file: 'src/evm.js', piece: "'Unsupported typed data type: ' + String(type)", template: 'Unsupported typed data type: %@' },
+  { file: 'protocols.js', piece: '`${name} must be bytes`', template: '%@ must be bytes' },
+  { file: 'protocols.js', piece: '`${name} has invalid length`', template: '%@ has invalid length' },
+];
+
+test('Every refusal assembled from a value has a translation template', () => {
+  const keys = new Set(JSON.parse(readFileSync(new URL('../data/interface-strings.json', import.meta.url), 'utf8')));
+  for (const { file, piece, template } of ASSEMBLED_REFUSALS) {
+    assert.ok(readFileSync(new URL('../' + file, import.meta.url), 'utf8').includes(piece), `${file} no longer writes ${piece}; update ASSEMBLED_REFUSALS`);
+    assert.ok(keys.has(template), `${JSON.stringify(template)} has no translation key`);
+  }
+});
+
 /** Every whole-sentence refusal the engine can throw. A refusal is the only
  * text on screen when it happens, so an untranslated one is worse than an
  * untranslated warning beside an otherwise translated card. Messages built
@@ -128,11 +145,16 @@ function engineRefusals() {
   const files = ['protocols.js', ...readdirSync(new URL('../src', import.meta.url)).filter(f => f.endsWith('.js')).map(f => 'src/' + f)];
   for (const name of files) {
     const text = readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-    for (const match of text.matchAll(/\bcheck\s*\(/g)) {
+    // check(ok, code, message) and fail(code, message) in src/; protocols.js has its
+    // own fail(message) and ensure(ok, message).
+    const forms = name === 'protocols.js' ? { check: 2, fail: 0, ensure: 1 } : { check: 2, fail: 1 };
+    for (const match of text.matchAll(/\b(check|fail|ensure)\s*\(/g)) {
+      const at = forms[match[1]];
+      if (at === undefined || /(?:function|const|\.)\s*$/.test(text.slice(Math.max(0, match.index - 10), match.index))) continue;
       const args = callArguments(text, match.index + match[0].length - 1);
       const parts = topLevelCommas(args);
-      if (parts.length < 3) continue;
-      const message = parts.slice(2).join(',').trim();
+      if (parts.length <= at) continue;
+      const message = (at === 2 ? parts.slice(2).join(',') : parts[at]).trim();
       // Only a lone literal: a concatenation or template literal carries a value.
       if (!isWholeLiteral(message)) continue;
       for (const literal of stringLiterals(message)) found.add(literal);

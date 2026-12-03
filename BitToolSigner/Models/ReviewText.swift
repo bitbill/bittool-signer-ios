@@ -57,6 +57,30 @@ enum ReviewText {
     /// or "native coin". Token symbols are names and are never looked up: only a
     /// word written all in lower case, which no symbol in the registry is, or an
     /// amount that is not a number at all.
+    /// The categories of the bundled contract library: what kind of program a
+    /// listed contract is. A category is a word, so it is translated; the name
+    /// and protocol beside it are names, so they never are.
+    static let contractCategories: Set<String> = [
+        "aggregator", "bridge", "dex", "infra", "lending", "nft", "other", "perp", "staking", "token", "wallet",
+    ]
+
+    /// A library category in the interface language; anything else as given.
+    static func category(_ english: String, translate: Lookup = translation(of:)) -> String {
+        contractCategories.contains(english) ? translate(english) ?? english : english
+    }
+
+    /// Details labels whose value is "name — protocol · category".
+    private static let knownContractLabels = ["Program (known)", "Contract (known)", "Spender (known contract)"]
+
+    /// A Details value as drawn. Values are data and stay as the engine wrote
+    /// them, except the category that ends a known-contract line:
+    /// "Raydium AMM v4 — Raydium · dex" keeps its names and translates "dex".
+    static func detailValue(label: String, value: String, translate: Lookup = translation(of:)) -> String {
+        guard knownContractLabels.contains(where: { label == $0 || label.hasSuffix(" · " + $0) }),
+              let dot = value.range(of: " · ", options: .backwards) else { return value }
+        return String(value[..<dot.lowerBound]) + " · " + category(String(value[dot.upperBound...]), translate: translate)
+    }
+
     static func unit(_ english: String) -> String {
         let lowercaseWords = english.range(of: "^[a-z][a-z ]*$", options: .regularExpression) != nil
         let notANumber = english.range(of: "^[0-9.,\\s]+$", options: .regularExpression) == nil

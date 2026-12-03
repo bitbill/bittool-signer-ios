@@ -148,7 +148,7 @@ struct ReviewContract: Hashable {
 
     /// "Uniswap · infra", or just whichever part the library carries.
     var subtitle: String? {
-        let parts = [project, category].compactMap { $0 }.filter { !$0.isEmpty }
+        let parts = [project, category.map { ReviewText.category($0) }].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -491,6 +491,39 @@ struct WalletIdentitySignature: Sendable, Equatable {
     }
 
     var raw: [String: Any] { ["epoch": epoch, "signature": signature] }
+}
+
+/// Which kind of backup a wallet was made from — BIP39 or SLIP-39, and whether
+/// it has a passphrase — so the wallet page can say so without the password.
+/// It is kept beside the public index under the same HMAC, like the identity
+/// signature: it names no word and no passphrase, only that one exists. It is
+/// written when a wallet is created, imported or repaired; a wallet saved before
+/// version 1.3.0 has none until its password is entered once.
+struct WalletBackupFacts: Sendable, Equatable {
+    let format: RecoveryPhraseKind
+    let hasPassphrase: Bool
+
+    init(format: RecoveryPhraseKind, hasPassphrase: Bool) {
+        self.format = format; self.hasPassphrase = hasPassphrase
+    }
+
+    /// From the stored words themselves, which say what they are.
+    init(mnemonic: String, passphrase: String) {
+        self.init(format: RecoveryPhraseKind.of(mnemonic), hasPassphrase: !passphrase.isEmpty)
+    }
+
+    /// A damaged or unknown record reads as "not recorded yet".
+    init?(_ stored: Any?) {
+        guard let stored = stored as? [String: Any], let hasPassphrase = stored["hasPassphrase"] as? Bool,
+              let format = stored["format"] as? String else { return nil }
+        switch format {
+        case "bip39": self.init(format: .bip39, hasPassphrase: hasPassphrase)
+        case "slip39": self.init(format: .slip39, hasPassphrase: hasPassphrase)
+        default: return nil
+        }
+    }
+
+    var raw: [String: Any] { ["format": format == .slip39 ? "slip39" : "bip39", "hasPassphrase": hasPassphrase] }
 }
 
 /// A frozen, public-only document. Secrets never belong in this cache. The

@@ -16,6 +16,10 @@ enum TemplateTable {
         "Authorization %@ cannot take effect: it is signed for nonce %@, but this wallet\u{2019}s nonce will be %@ when it is applied.",
         "Typed %@ must be exactly %@ bytes.",
         "Typed value is outside the %@ range.",
+        "Unsupported typed data type: %@",
+        "Missing Bitcoin account for %@",
+        "%@ must be bytes",
+        "%@ has invalid length",
 
         // Fees.
         "HIGH FEE: This transaction allows up to %@ in network fees. Check the gas settings in your other wallet.",

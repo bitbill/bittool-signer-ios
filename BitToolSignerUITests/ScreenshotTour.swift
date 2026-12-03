@@ -18,6 +18,8 @@ final class ScreenshotTour: XCTestCase {
     @MainActor func testTourDark() throws { try tour(dark: true) }
     @MainActor func testWalletLevelPairingStates() throws { try walletLevelPairing() }
     @MainActor func testSolanaLookupTableReview() throws { try solanaLookupTableReview() }
+    @MainActor func testSolanaContractNotice() throws { try solanaContractNotice() }
+    @MainActor func testSLIP39ImportScreens() throws { try slip39ImportScreens() }
 
     @MainActor private func tour(dark: Bool) throws {
         prefix = dark ? "dark" : "light"
@@ -83,7 +85,110 @@ final class ScreenshotTour: XCTestCase {
     /// Public test phrase, synthetic blockhash, one lookup table. No real funds.
     private static let solanaLookupTableRequest = "UR:SOL-SIGN-REQUEST/OXAOHDRFLAADAEADAXWTENDIIDFGOSHPNTVLEENNTYDNBZVOEYYNGYMYSABSHESNGWCAIEVSCTNDTDHDYLAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASADAOAOAEAXBNAOAEAEAEAESGNYFRAEAEAEAEADAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAMAOAXAAAEAXTAADDYOEADLOCSDWYKCFADYKYKAEYKAEYKAOCYJKSKTNBKAAHDCXWTENDIIDFGOSHPNTVLEENNTYDNBZVOEYYNGYMYSABSHESNGWCAIEVSCTNDTDHDYLAMADESCEOSCT"
 
+    /// The contract notice on Solana, in English and Simplified Chinese: a Jupiter
+    /// swap (the known card), an unlisted program (the unlisted card), a plain SOL
+    /// transfer (no card), a swap that carries Compute Budget instruction 4 (it
+    /// used to be refused), and the translated category words of the contract list.
+    @MainActor private func solanaContractNotice() throws {
+        let requests = [("70-solana-jupiter", Self.solanaJupiter, true), ("71-solana-unlisted", Self.solanaUnlisted, true),
+                        ("72-solana-transfer", Self.solanaTransfer, false), ("73-solana-compute-budget-4", Self.solanaComputeBudget4, true)]
+        for (language, locale, scan, settings, directory) in [("en", "en_US", "Scan", "Settings", "Networks, Tokens & Contracts"),
+                                                              ("zh-Hans", "zh_CN", "扫码", "设置", "网络、代币与合约")] {
+            prefix = language
+            let app = launch(fixtures: 1, dark: false, language: language, locale: locale)
+            openTab(app, scan)
+            for (name, payload, hasNotice) in requests {
+                let paste = app.buttons["signing.paste"]
+                XCTAssertTrue(paste.waitForExistence(timeout: 15), name); paste.tap()
+                let field = app.textViews["signing.payload"]
+                XCTAssertTrue(field.waitForExistence(timeout: 5), name)
+                for attempt in 0..<3 {
+                    field.tap()
+                    if attempt > 0 {
+                        field.press(forDuration: 1.0)
+                        if app.menuItems.firstMatch.waitForExistence(timeout: 2) { app.menuItems.element(boundBy: 0).tap() }
+                        field.typeText(XCUIKeyboardKey.delete.rawValue)
+                    }
+                    field.typeText(payload)
+                    if (field.value as? String) == payload { break }
+                }
+                app.buttons["signing.decode"].tap()
+                XCTAssertTrue(app.buttons["signing.authorize"].waitForExistence(timeout: 30), "\(name) reaches the review")
+                let notice = app.descendants(matching: .any).matching(identifier: "review.contractNotice").firstMatch
+                XCTAssertEqual(notice.waitForExistence(timeout: hasNotice ? 10 : 3), hasNotice,
+                               "\(name): the contract notice is \(hasNotice ? "shown" : "absent")")
+                sleep(2); shot(app, name)
+                app.buttons["signing.reject"].tap()
+            }
+            openTab(app, settings)
+            tap(app, app.buttons[directory])
+            tap(app, app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "network.solana")).firstMatch)
+            let picker = app.segmentedControls["reference.picker"]
+            if picker.waitForExistence(timeout: 5) { picker.buttons.element(boundBy: 1).tap() }
+            sleep(1); shot(app, "74-solana-contract-directory")
+            app.terminate()
+        }
+    }
+
+    /// Public test phrase, synthetic blockhash; nothing here has been or will be broadcast.
+    private static let solanaJupiter = "UR:SOL-SIGN-REQUEST/OXAOHDSGADAEAOAAWTENDIIDFGOSHPNTVLEENNTYDNBZVOEYYNGYMYSABSHESNGWCAIEVSCTNDTDHDYLDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRAXAMFGJLVWCLCHEYZMWPPMRDJPSRNDVDRFLKVWRKSKYLBGJEDWFXNDFTFZAEAEAEAAKKTLHPWZEHRTJTWYJYSKJTTOISBZATZCPAPRUEOTWKMNGYAOPASNOEHFRFBWMYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYAXAOAEAHAOFZBTAXAEAOAEASAXGDSRAEAEAEAEAEAEAXAOAEADBNVWCHSBMSKNVLPMDRADAEAEAEAXTAADDYOEADLOCSDWYKCFADYKYKAEYKAEYKAOCYJKSKTNBKAHIMGUIAJPIHIHJTJKISJLJYAMADUOCHUTKG"
+    private static let solanaUnlisted = "UR:SOL-SIGN-REQUEST/OXAOHDSGADAEAOAAWTENDIIDFGOSHPNTVLEENNTYDNBZVOEYYNGYMYSABSHESNGWCAIEVSCTNDTDHDYLDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRAXAMFGJLVWCLCHEYZMWPPMRDJPSRNDVDRFLKVWRKSKYLBGJEDWFXNDFTFZAEAEAEHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYAXAOAEAHAOFZBTAXAEAOAEASAXGDSRAEAEAEAEAEAEAXAOAEADBNVWCHSBMSKNVLPMDRADAEAEAEAXTAADDYOEADLOCSDWYKCFADYKYKAEYKAEYKAOCYJKSKTNBKAHIMGUIAJPIHIHJTJKISJLJYAMADCTHEKNCM"
+    private static let solanaTransfer = "UR:SOL-SIGN-REQUEST/OXAOHDMTADAEADAXWTENDIIDFGOSHPNTVLEENNTYDNBZVOEYYNGYMYSABSHESNGWCAIEVSCTNDTDHDYLDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYADAOAOAEADBNAOAEAEAELAMTMKAEAEAEAEAEAXTAADDYOEADLOCSDWYKCFADYKYKAEYKAEYKAOCYJKSKTNBKAHIMGUIAJPIHIHJTJKISJLJYAMADTYLNHNGD"
+    private static let solanaComputeBudget4 = "UR:SOL-SIGN-REQUEST/OXAOHDTDADAEAOAAWTENDIIDFGOSHPNTVLEENNTYDNBZVOEYYNGYMYSABSHESNGWCAIEVSCTNDTDHDYLDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRDRAXAMFGJLVWCLCHEYZMWPPMRDJPSRNDVDRFLKVWRKSKYLBGJEDWFXNDFTFZAEAEAEAAKKTLHPWZEHRTJTWYJYSKJTTOISBZATZCPAPRUEOTWKMNGYAOPASNOEHFRFBWMYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYFYAAAOAEAHAOFZBTAXAEAOAEASAXGDSRAEAEAEAEAEAEAOAEAHAASGCLFMAEAXAOAEADBNVWCHSBMSKNVLPMDRADAEAEAEAXTAADDYOEADLOCSDWYKCFADYKYKAEYKAEYKAOCYJKSKTNBKAHIMGUIAJPIHIHJTJKISJLJYAMADPRBBYAPY"
+
     // MARK: Welcome, onboarding, import and create
+
+    /// The import screen's two backup types, in English and Chinese: the empty
+    /// SLIP-39 tab, then a share with its passphrase. The words are the official
+    /// SLIP-0039 test vector 1, which is public.
+    @MainActor private func slip39ImportScreens() throws {
+        let share = "duckling enlarge academic academic agency result length solution fridge kidney coal piece deal husband erode duke ajar critical decision keyboard"
+        for (language, locale) in [("en", "en_US"), ("zh-Hans", "zh_CN")] {
+            prefix = language
+            let app = launch(fixtures: 0, dark: false, language: language, locale: locale)
+            app.buttons["welcome.import"].tap()
+            for _ in 0 ..< 3 where app.buttons["onboarding.next"].waitForExistence(timeout: 3) {
+                sleep(1); app.buttons["onboarding.next"].tap()
+            }
+            let input = app.textViews["recovery.input.visible"]
+            XCTAssertTrue(input.waitForExistence(timeout: 5), language)
+            let format = app.segmentedControls["setup.format"]
+            XCTAssertTrue(format.waitForExistence(timeout: 5), language)
+            sleep(1); shot(app, "80-import-bip39-default")
+            // The passphrase under BIP39 first, then the same field under SLIP-39.
+            let toggle = app.switches["setup.usePassphrase"]
+            tap(app, toggle)
+            if toggle.value as? String != "1" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap() }
+            let bip39Field = app.secureTextFields["BIP39 passphrase"]
+            XCTAssertTrue(bip39Field.waitForExistence(timeout: 3), "\(language): the BIP39 passphrase field")
+            tap(app, bip39Field)
+            sleep(2); shot(app, "80b-import-bip39-passphrase")
+            // Fails if iOS takes the focus for its "Use Strong Password?" sheet.
+            bip39Field.typeText("abc" + String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+            dismissKeyboard(app); sleep(1)
+            XCTAssertTrue(format.waitForExistence(timeout: 5), language)
+            format.buttons["SLIP-39"].tap()
+            for _ in 0 ..< 4 where !input.isHittable || input.frame.minY < format.frame.maxY { app.swipeDown(); sleep(1) }
+            sleep(1); shot(app, "81-import-slip39-empty")
+            input.tap()
+            let words = share.split(separator: " ")
+            for start in stride(from: 0, to: words.count, by: 5) {
+                let end = min(start + 5, words.count)
+                input.typeText(words[start..<end].joined(separator: " ") + (end < words.count ? " " : ""))
+            }
+            sleep(1); shot(app, "82-import-slip39-share")
+            dismissKeyboard(app); sleep(1)
+            let field = app.secureTextFields["Passphrase"]
+            XCTAssertTrue(field.waitForExistence(timeout: 3), "\(language): the SLIP-39 passphrase field")
+            // The floating Continue bar covers the lower part of the form; a field
+            // under it reports hittable but the tap lands on the bar.
+            let bar = app.buttons["setup.import"]
+            for _ in 0 ..< 6 where field.frame.maxY > bar.frame.minY - 60 { app.swipeUp(); sleep(1) }
+            field.tap(); field.typeText("TREZOR")
+            sleep(2); shot(app, "83-import-slip39-passphrase")
+            app.terminate()
+        }
+    }
 
     @MainActor private func setupScreens(dark: Bool) {
         let app = launch(fixtures: 0, dark: dark)
@@ -347,9 +452,9 @@ final class ScreenshotTour: XCTestCase {
         (ProcessInfo.processInfo.environment["BITTOOL_SIGNER_EXTRA_ARGS"] ?? "").split(separator: " ").map(String.init)
     }
 
-    @MainActor private func launch(fixtures: Int, dark: Bool, extra: [String] = []) -> XCUIApplication {
+    @MainActor private func launch(fixtures: Int, dark: Bool, extra: [String] = [], language: String = "en", locale: String = "en_US") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--bittool-signer-ui-tests", "--reset-ui-fixtures", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extraArguments + extra
+        app.launchArguments = ["--bittool-signer-ui-tests", "--reset-ui-fixtures", "-AppleLanguages", "(\(language))", "-AppleLocale", locale] + extraArguments + extra
         if dark { app.launchArguments.append("--dark-appearance") }
         app.launchEnvironment = ["BITTOOL_SIGNER_UI_TEST_RUN": UUID().uuidString, "BITTOOL_SIGNER_UI_FIXTURE_COUNT": String(fixtures)]
         app.launch()
@@ -385,6 +490,26 @@ final class ScreenshotTour: XCTestCase {
             sleep(1)
         }
         XCTFail("Missing tab \(name)")
+    }
+
+    @MainActor private func dismissKeyboard(_ app: XCUIApplication) {
+        guard app.keyboards.element(boundBy: 0).exists else { return }
+        // The keyboard's own Done button where it has one. The middle of the
+        // navigation bar is not neutral everywhere: on the import screen it holds
+        // the BIP39 / SLIP-39 picker, and a tap there switches the backup type.
+        let keyboardTop = app.keyboards.element(boundBy: 0).frame.minY
+        let done = app.buttons.matching(NSPredicate(format: "label == %@", "Done")).allElementsBoundByIndex
+            .first { $0.isHittable && abs($0.frame.midY - keyboardTop) < 80 }
+        if let done {
+            done.tap()
+        } else {
+            let bar = app.navigationBars.firstMatch
+            guard bar.exists else { return }
+            let picker = app.segmentedControls["setup.format"]
+            let x = picker.exists ? picker.frame.minX - 10 - bar.frame.minX : bar.frame.width / 2
+            bar.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: bar.frame.height / 2)).tap()
+        }
+        for _ in 0..<10 where app.keyboards.element(boundBy: 0).exists { usleep(200_000) }
     }
 
     @MainActor private func goBack(_ app: XCUIApplication) {

@@ -16,6 +16,9 @@ final class WalletSetupModel: ObservableObject {
     @Published var passphrase = ""
     @Published var passphraseConfirmation = ""
     @Published var phraseInput = ""
+    /// What an imported backup is: a BIP39 phrase (the default) or a SLIP-39
+    /// backup with a single share, as a Trezor makes. Chosen on the import screen.
+    @Published var importFormat: RecoveryPhraseKind = .bip39
     @Published private(set) var mnemonic = ""
     /// Language of an imported phrase; generated phrases are English.
     @Published private(set) var importedLanguage: BIP39Language?
@@ -68,6 +71,12 @@ final class WalletSetupModel: ObservableObject {
 
     func startImport(store: AppStore) {
         guard validateOptions() else { return }
+        if importFormat == .slip39 { startSLIP39Import(); return }
+        // A SLIP-39 share typed under BIP39 would only be "unknown words": say what it is.
+        if SLIP39.isSingleShare(phraseInput) {
+            error = String(localized: "These words are a SLIP-39 backup. Choose SLIP-39 above to import it.", bundle: AppText.bundle)
+            return
+        }
         // Any of the ten BIP39 languages. Words typed without accents, or Chinese
         // typed without spaces, become the canonical words the seed is derived
         // from. When that fits more than one language, the person chooses.
@@ -84,6 +93,35 @@ final class WalletSetupModel: ObservableObject {
             if readings.count == 1 { acceptImport(readings[0]) } else { languageChoices = readings }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// A SLIP-39 backup with a single share: 20 or 33 words from the SLIP-39
+    /// list and a valid checksum. Backups that need several shares are refused.
+    private func startSLIP39Import() {
+        guard let problem = SLIP39.problem(phraseInput) else {
+            languageChoices = []
+            mnemonic = SLIP39.normalizedWords(phraseInput).joined(separator: " ")
+            importedLanguage = nil
+            error = nil
+            duplicateOf = nil
+            path = [.password]
+            return
+        }
+        if (try? BIP39Mnemonic.interpretations(phraseInput))?.isEmpty == false {
+            error = String(localized: "These words are a BIP39 recovery phrase. Choose BIP39 above to import it.", bundle: AppText.bundle)
+            return
+        }
+        switch problem {
+        case .invalidWords(let words):
+            let list = words.prefix(3).map { "“\($0)”" }.joined(separator: ", ")
+            error = String(localized: "Not in the SLIP-39 wordlist: \(list)", bundle: AppText.bundle)
+        case .wordCount(let count):
+            error = String(localized: "A SLIP-39 backup with a single share has 20 or 33 words. These are \(count).", bundle: AppText.bundle)
+        case .checksum:
+            error = String(localized: "These words are not a valid SLIP-39 share. Check each word and their order.", bundle: AppText.bundle)
+        case .multiShare:
+            error = String(localized: "This is one share of a backup that needs several. Backups with more than one share can’t be imported yet.", bundle: AppText.bundle)
         }
     }
 
@@ -206,7 +244,16 @@ final class WalletSetupModel: ObservableObject {
     private func validateOptions() -> Bool {
         guard !trimmedName.isEmpty else { error = String(localized: "Enter a wallet name.", bundle: AppText.bundle); return false }
         guard trimmedName.count <= 40 else { error = String(localized: "Use a wallet name of 40 characters or fewer.", bundle: AppText.bundle); return false }
-        guard passphraseValid else { error = String(localized: "The BIP39 passphrases must match and cannot be empty.", bundle: AppText.bundle); return false }
+        let slip39 = intent == .restore && importFormat == .slip39
+        guard passphraseValid else {
+            error = slip39 ? String(localized: "The passphrases must match and cannot be empty.", bundle: AppText.bundle)
+                           : String(localized: "The BIP39 passphrases must match and cannot be empty.", bundle: AppText.bundle)
+            return false
+        }
+        if slip39, usePassphrase, !SLIP39.isAcceptablePassphrase(passphrase) {
+            error = SLIP39.SeedError.passphraseNotASCII.localizedDescription
+            return false
+        }
         error = nil
         return true
     }

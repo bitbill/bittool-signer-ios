@@ -9,6 +9,8 @@ struct PublicWalletSnapshot: Sendable {
     /// Absent for a wallet saved before version 1.1.0, or whose stored signature
     /// no longer parses. Either way the wallet needs its password once.
     let identity: WalletIdentitySignature?
+    /// Absent for a wallet saved before version 1.3.0 until its password is entered.
+    var backup: WalletBackupFacts? = nil
 }
 
 /// Public keys, addresses and display names for each wallet. They cannot spend
@@ -41,23 +43,37 @@ actor PublicWalletRepository {
             }
             let stored = body["khV2"] as? [String: Any]
             return PublicWalletSnapshot(displayName: name, metadata: try WalletPublicMetadata(index), status: .ready,
-                                        identity: WalletIdentitySignature(epoch: stored?["epoch"], signature: stored?["signature"]))
+                                        identity: WalletIdentitySignature(epoch: stored?["epoch"], signature: stored?["signature"]),
+                                        backup: WalletBackupFacts(body["backup"]))
         } catch { return PublicWalletSnapshot(displayName: nil, metadata: nil, status: .invalid, identity: nil) }
     }
 
     /// Writes the public index, and the identity signature when one is supplied.
     /// Rebuilding the index without a signature drops any stored one: the two are
     /// derived from the same seed, so a signature must never outlive the keys it
-    /// was checked against.
+    /// was checked against. The backup facts are kept unless new ones are given:
+    /// they describe the encrypted wallet, which a rebuilt index does not change.
     func save(_ metadata: WalletPublicMetadata, walletID: UUID, displayName: String? = nil,
-              identity: WalletIdentitySignature? = nil, key: SymmetricKey) throws {
+              identity: WalletIdentitySignature? = nil, backup: WalletBackupFacts? = nil, key: SymmetricKey) throws {
         var body: [String: Any] = ["localWalletId": walletID.uuidString, "publicIndex": metadata.raw]
-        let name = displayName ?? (try? read(walletID, key: key)["displayName"] as? String)
+        let existing = try? read(walletID, key: key)
+        let name = displayName ?? (existing?["displayName"] as? String)
         if let name {
             guard Self.validName(name) else { throw VaultError.invalidName }
             body["displayName"] = name
         }
         if let identity { body["khV2"] = identity.raw }
+        if let backup = backup ?? WalletBackupFacts(existing?["backup"]) { body["backup"] = backup.raw }
+        try write(body, id: walletID, key: key)
+    }
+
+    /// Records the backup facts of a wallet whose public index is already saved —
+    /// the path a wallet from before version 1.3.0 takes once its password has
+    /// been entered.
+    func saveBackup(_ backup: WalletBackupFacts, walletID: UUID, key: SymmetricKey) throws {
+        var body = try read(walletID, key: key)
+        guard body["publicIndex"] is [String: Any] else { throw VaultError.walletNotFound }
+        body["backup"] = backup.raw
         try write(body, id: walletID, key: key)
     }
 

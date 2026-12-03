@@ -173,9 +173,11 @@ private struct ImportWalletStep: View {
 
     var body: some View {
         SetupScaffold(step: 1, total: 2, title: "Import a Wallet",
-                      message: "Enter the 12, 15, 18, 21 or 24 words of an existing BIP39 recovery phrase, in any of the ten BIP39 languages.") {
+                      message: model.importFormat == .slip39
+                        ? "Enter the 20 or 33 words of a SLIP-39 backup with a single share, such as a Trezor single-share backup."
+                        : "Enter the 12, 15, 18, 21 or 24 words of an existing BIP39 recovery phrase, in any of the ten BIP39 languages.") {
             VStack(alignment: .leading, spacing: 10) {
-                RecoveryPhraseStatus(text: model.phraseInput)
+                RecoveryPhraseStatus(text: model.phraseInput, format: model.importFormat)
                 RecoveryPhraseInput(text: $model.phraseInput)
                     .focused($phraseFocused)
             }
@@ -199,7 +201,19 @@ private struct ImportWalletStep: View {
             .accessibilityIdentifier("setup.import")
         }
         .navigationTitle("Import Wallet")
+        .onChange(of: model.importFormat) { _, _ in model.error = nil }
         .toolbar {
+            // BIP39 or SLIP-39, as Ownbit's import screen has them. BIP39 first:
+            // it is what most wallets write down; SLIP-39 is mostly Trezor's.
+            ToolbarItem(placement: .principal) {
+                Picker("Backup type", selection: $model.importFormat) {
+                    Text(verbatim: "BIP39").tag(RecoveryPhraseKind.bip39)
+                    Text(verbatim: "SLIP-39").tag(RecoveryPhraseKind.slip39)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+                .accessibilityIdentifier("setup.format")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { scanError = nil; scanning = true } label: {
                     Label("Scan Recovery QR", systemImage: "qrcode.viewfinder")
@@ -208,7 +222,7 @@ private struct ImportWalletStep: View {
             // Word completions sit directly above the keyboard, like QuickType.
             ToolbarItemGroup(placement: .keyboard) {
                 if phraseFocused {
-                    RecoveryPhraseAssistant(text: $model.phraseInput)
+                    RecoveryPhraseAssistant(text: $model.phraseInput, format: model.importFormat)
                     Spacer(minLength: 0)
                     Button("Done") { phraseFocused = false }.fontWeight(.semibold)
                 }
@@ -218,10 +232,16 @@ private struct ImportWalletStep: View {
             QRScannerView(title: "Scan Recovery QR", hint: "Scan a QR code containing the words (such as BitTool Signer’s recovery phrase QR code) or a Standard SeedQR.",
                           purpose: .recoveryPhrase,
                           error: scanError, onReset: { scanError = nil }) { text in
+                // A scanned backup opens the tab it belongs to.
                 if let words = BIP39Wordlist.shared.words(fromSeedQR: text) {
+                    model.importFormat = .bip39
                     model.applyScanned(phrase: words.joined(separator: " ")); scanning = false
                 } else if (try? BIP39Mnemonic.interpretations(text))?.isEmpty == false {
+                    model.importFormat = .bip39
                     model.applyScanned(phrase: text.trimmingCharacters(in: .whitespacesAndNewlines)); scanning = false
+                } else if let share = SLIP39.canonicalSingleShare(text) {
+                    model.importFormat = .slip39
+                    model.applyScanned(phrase: share); scanning = false
                 } else {
                     scanError = "This QR code does not contain a recovery phrase."
                 }
@@ -248,18 +268,26 @@ private struct PassphraseOptions: View {
     @ObservedObject var model: WalletSetupModel
     @FocusState private var focus: Field?
 
+    private var slip39: Bool { model.intent == .restore && model.importFormat == .slip39 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle(isOn: $model.usePassphrase.animation(.snappy)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("BIP39 passphrase").font(.subheadline.weight(.semibold))
-                    Text("Advanced. Adds a “25th word”.").font(.footnote).foregroundStyle(.secondary)
+                    if slip39 {
+                        // SLIP-39's passphrase is what Trezor calls a hidden wallet.
+                        Text("Passphrase").font(.subheadline.weight(.semibold))
+                        Text("Advanced. Opens a Trezor hidden wallet. English letters, digits and symbols only.").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Text("BIP39 passphrase").font(.subheadline.weight(.semibold))
+                        Text("Advanced. Adds a “25th word”.").font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             .accessibilityIdentifier("setup.usePassphrase")
             if model.usePassphrase {
                 VStack(spacing: 12) {
-                    PasswordField(.passphrase, text: $model.passphrase, isNew: true, revealable: true)
+                    PasswordField(slip39 ? .slip39Passphrase : .passphrase, text: $model.passphrase, isNew: true, revealable: true)
                         .focused($focus, equals: .passphrase).submitLabel(.next).onSubmit { focus = .confirmation }
                     PasswordField(.confirmPassphrase, text: $model.passphraseConfirmation, isNew: true, revealable: true)
                         .focused($focus, equals: .confirmation).submitLabel(.done).onSubmit { focus = nil }

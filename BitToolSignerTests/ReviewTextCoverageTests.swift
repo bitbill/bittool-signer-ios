@@ -25,7 +25,7 @@ struct ReviewTextCoverageTests {
     /// How each kind of text is drawn, as `RequestReviewView`, `ActivityTab` and
     /// `SignatureResultView` draw it.
     private static let kinds: [(name: String, as: ReviewText.Kind)] = [
-        ("warning", .sentence), ("refusal", .sentence), ("note", .sentence),
+        ("warning", .sentence), ("refusal", .sentence), ("refusalSource", .sentence), ("note", .sentence),
         ("title", .phrase), ("action", .phrase), ("counterpartyLabel", .phrase),
         ("amountWord", .phrase), ("symbol", .phrase), ("networkPhrase", .phrase),
         ("label", .label), ("assetContractLabel", .label), ("headline", .headline),
@@ -71,6 +71,35 @@ struct ReviewTextCoverageTests {
             }
         }
         #expect(english.isEmpty, "\(language): \(english.count) engine texts would appear in English, first: \(english.prefix(8).joined(separator: " | "))")
+    }
+
+    /// Every category the bundled contract library uses is a word the interface
+    /// translates; the names beside it are not. A new category in the library
+    /// fails here until it is added to `ReviewText.contractCategories` and translated.
+    @Test(arguments: languages)
+    func everyContractCategoryIsTranslated(language: String) throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("engine/data/known-contracts.json")
+        let library = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let used = Set(try #require(library["contracts"] as? [[String: Any]]).compactMap { $0["category"] as? String })
+        #expect(used.isSubset(of: ReviewText.contractCategories), "unknown categories: \(used.subtracting(ReviewText.contractCategories).sorted())")
+        let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"))
+        let bundle = try #require(Bundle(path: path))
+        for category in ReviewText.contractCategories.sorted() {
+            let value = bundle.localizedString(forKey: category, value: "\u{0}missing", table: nil)
+            #expect(value != "\u{0}missing", "\(language): category \(category) is untranslated")
+        }
+    }
+
+    @Test func onlyTheCategoryOfAKnownContractLineIsTranslated() {
+        let table = ["dex": "«dex»", "token": "«token»", "Raydium": "«Raydium»"]
+        let translate: ReviewText.Lookup = { table[$0] }
+        #expect(ReviewText.detailValue(label: "Instruction 1 · Program (known)", value: "Raydium AMM v4 — Raydium · dex", translate: translate)
+                == "Raydium AMM v4 — Raydium · «dex»", "the name and protocol are names")
+        #expect(ReviewText.detailValue(label: "Contract (known)", value: "USDT (TRC20) — Tether · token", translate: translate)
+                == "USDT (TRC20) — Tether · «token»")
+        #expect(ReviewText.detailValue(label: "Memo", value: "gm · dex", translate: translate) == "gm · dex", "any other value is data")
+        #expect(ReviewText.category("restaking", translate: translate) == "restaking", "not a library category")
     }
 
     @Test func numberedPartsAreTranslatedAroundTheirNumbers() throws {

@@ -1,8 +1,8 @@
 {
-  "version": "1.1.0",
+  "version": "1.3.0",
   "file": "BitToolSigner/Resources/signer.js",
-  "sha256": "f774f1f2b0614e7faec0eeac30ee216bd351ae4f2a326846a057b489a7c01a96",
-  "bytes": 1203208,
+  "sha256": "d484d99dc0dffdf76dfd543a51cb21b2395d60b2dc4d4aaacd08098f94e29e37",
+  "bytes": 1203860,
   "inputs": [
     "data/known-contracts.engine.json",
     "data/token-registry.engine.json",

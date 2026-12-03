@@ -125,5 +125,5 @@ test('Engine dispatch signs the identity and nothing else', () => {
   assert.throws(() => execute({ operation: 'signKhV2', mnemonic: MN, epoch: 0 }), /epoch/);
   const capabilities = execute({ operation: 'capabilities' });
   assert.equal(capabilities.walletIdentity.path, KH_V2_PATH);
-  assert.equal(capabilities.version, '1.1.0');
+  assert.equal(capabilities.version, '1.3.0');
 });

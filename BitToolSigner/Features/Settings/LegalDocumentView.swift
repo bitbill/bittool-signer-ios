@@ -38,11 +38,11 @@ struct LegalDocumentView: View {
                     case .bullet:
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("•").foregroundStyle(.secondary)
-                            Text(block.text)
+                            Text(Self.styled(block.text))
                         }
                         .font(.callout)
                     case .paragraph:
-                        Text(block.text).font(.callout)
+                        Text(Self.styled(block.text)).font(.callout)
                     }
                 }
             }
@@ -56,6 +56,16 @@ struct LegalDocumentView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("legal." + document.rawValue)
         .task(id: document) { blocks = Self.blocks(of: document) }
+    }
+
+    /// The documents mark a few phrases **bold**. A plain `Text(String)` shows the
+    /// asterisks, so inline Markdown is read here — and only that: no block
+    /// syntax, and any link it might find is removed, since the app opens nothing.
+    static func styled(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard var styled = try? AttributedString(markdown: text, options: options) else { return AttributedString(text) }
+        for run in styled.runs where run.link != nil { styled[run.range].link = nil }
+        return styled
     }
 
     /// Plain text with "## " headings and "- " bullets. A blank line ends a block,

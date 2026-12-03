@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-17T00:21:13.941Z",
+  "generatedAt": "2026-12-01T05:12:08.831Z",
   "nodeVersion": "v20.20.2",
   "sourceType": "Local working tree, not a release certification or Git commit snapshot",
   "files": [
@@ -21,11 +21,11 @@
     },
     {
       "path": "engine/src/index.js",
-      "sha256": "035a3d7f37af459f6c59f85a56c6ea10e107cdb9d9419bc339bde94e1bc248c1"
+      "sha256": "dfa9d6791cb3762f6d4afab7cf4c4eb72a6ac6e0d6d4653c4b9033eae9681a4d"
     },
     {
       "path": "engine/src/keys.js",
-      "sha256": "9e79dac967ef18bee9288054b025485bb888c0f7d98ae10f74f0de1ae5f2b0f8"
+      "sha256": "d9b007619379c816955d502600b8ce7ba7623f087a3bfe51553b1757ff255457"
     },
     {
       "path": "engine/src/kh2.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "engine/src/solana.js",
-      "sha256": "9e7c781c3ff103976f40b488813d4e916189ba8d5fb2185386a05fc7ae93cbe0"
+      "sha256": "f92de554608faf7372c7f4d3a22cefba28e7c0c4b46afcd37438042719f2ea74"
     },
     {
       "path": "engine/src/token-registry.js",
@@ -77,15 +77,15 @@
     },
     {
       "path": "engine/test/kh2.test.mjs",
-      "sha256": "5b20c0160f6d96e354bfe40af67f41d5f78a1341071f2672e8bd7792f35ecc4a"
+      "sha256": "28e65b19bf53fe63f16b231a2063d557fd7df6a92e8014e12d4131dd249c4988"
     },
     {
       "path": "engine/package.json",
-      "sha256": "439e56caf55cdd7b7624c08855a9a73c092e4082010c1ab534c5d0b56f3e900a"
+      "sha256": "17a06b78dc60bac90e08fdd71986fe76d9c6b136b7de04cb40a4bf0b597d77b6"
     },
     {
       "path": "engine/package-lock.json",
-      "sha256": "031b955333e807660d1f8424be44cbe346ae044cc4284b589a1256bd1b75d201"
+      "sha256": "420899b88315e440471ef1212c1342e6c755d2f8685ecdc2045137f446a24d8a"
     },
     {
       "path": "engine/data/token-registry.engine.json",
@@ -94,11 +94,11 @@
   ],
   "bundle": {
     "path": "BitToolSigner/Resources/signer.js",
-    "sha256": "f774f1f2b0614e7faec0eeac30ee216bd351ae4f2a326846a057b489a7c01a96",
-    "bytes": 1203208
+    "sha256": "d484d99dc0dffdf76dfd543a51cb21b2395d60b2dc4d4aaacd08098f94e29e37",
+    "bytes": 1203860
   },
   "capabilities": {
-    "version": "1.1.0",
+    "version": "1.3.0",
     "offline": true,
     "chains": [
       "bitcoin",

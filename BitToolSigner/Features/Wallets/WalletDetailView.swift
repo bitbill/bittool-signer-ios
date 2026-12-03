@@ -72,7 +72,7 @@ struct WalletDetailView: View {
                 }
             }
 
-            Section("Security") {
+            Section {
                 Button { sheet = .recoveryPhrase } label: {
                     Label("Show Recovery Phrase", systemImage: "key.viewfinder")
                 }
@@ -81,6 +81,12 @@ struct WalletDetailView: View {
                     Label("Change Password", systemImage: "lock.rotation")
                 }
                 .accessibilityIdentifier("detail.changePassword")
+            } header: {
+                // What the backup is, under the section title: information, so grey.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Security")
+                    BackupKindChecklist(backup: store.walletBackups[walletID])
+                }
             }
 
             Section {
@@ -210,5 +216,48 @@ struct ChainRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Under the Security heading, above Show Recovery Phrase: which backup the
+/// wallet comes from, as three ticks — BIP39 or SLIP-39, and Passphrase. It is
+/// information, not a control, so it is all grey. The three names are technical terms
+/// and stay as written in every language (Ownbit shows "(Passphrase)" the same
+/// way). A wallet saved before version 1.3.0 is BIP39, since nothing else could
+/// be imported then, but whether it has a passphrase is known only once its
+/// password has been entered; until then that box shows a dash.
+struct BackupKindChecklist: View {
+    let backup: WalletBackupFacts?
+
+    private var format: RecoveryPhraseKind { backup?.format ?? .bip39 }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            item("BIP39", checked: format == .bip39)
+            item("SLIP-39", checked: format == .slip39)
+            item("Passphrase", checked: backup?.hasPassphrase)
+        }
+        .font(.caption)
+        // The section header already draws it grey, the same grey as "Security".
+        .textCase(nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: format == .slip39 ? "SLIP-39" : "BIP39") + Text(verbatim: ", ") + passphraseDescription)
+        .accessibilityIdentifier("detail.backupKind")
+    }
+
+    private var passphraseDescription: Text {
+        switch backup?.hasPassphrase {
+        case true: Text("With a passphrase")
+        case false: Text("No passphrase")
+        case nil: Text("Whether there is a passphrase shows after the password is entered once")
+        }
+    }
+
+    /// `checked` nil: not known yet.
+    private func item(_ name: String, checked: Bool?) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: checked == true ? "checkmark.square.fill" : checked == false ? "square" : "minus.square")
+            Text(verbatim: name)
+        }
     }
 }

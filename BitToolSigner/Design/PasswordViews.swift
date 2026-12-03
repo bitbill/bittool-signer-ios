@@ -50,6 +50,8 @@ struct PasswordField: View {
         case newPassword = "New password"
         case confirmNewPassword = "Confirm new password"
         case passphrase = "BIP39 passphrase"
+        /// The passphrase of a SLIP-39 backup, which is not a BIP39 one.
+        case slip39Passphrase = "Passphrase"
         case confirmPassphrase = "Confirm passphrase"
 
         var title: LocalizedStringKey {
@@ -60,6 +62,7 @@ struct PasswordField: View {
             case .newPassword: "New password"
             case .confirmNewPassword: "Confirm new password"
             case .passphrase: "BIP39 passphrase"
+            case .slip39Passphrase: "Passphrase"
             case .confirmPassphrase: "Confirm passphrase"
             }
         }
@@ -132,11 +135,13 @@ private struct MaskedTextField: UIViewRepresentable {
         field.smartInsertDeleteType = .no
         field.clearButtonMode = .never
         // No AutoFill on a secret being set here: iOS would offer (and insert) a
-        // generated strong password, and a BIP39 passphrase that iOS invented is
-        // a different wallet. An empty content type turns the heuristics off;
-        // passwordRules keeps the generator from being offered at all.
-        field.textContentType = isNew ? UITextContentType(rawValue: "") : .password
-        if isNew { field.passwordRules = UITextInputPasswordRules(descriptor: "") }
+        // generated strong password, and a passphrase that iOS invented is a
+        // different wallet, saved to the synced keychain. On iOS 26 an empty
+        // content type with empty password rules no longer prevents it: the
+        // import screen still got the "Use Strong Password?" sheet on focus. iOS
+        // never generates a password for a one-time-code field; Ownbit's import
+        // passphrase field (`BILPassphraseField`) does the same.
+        field.textContentType = isNew ? .oneTimeCode : .password
         field.isSecureTextEntry = secure
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -154,6 +159,10 @@ private struct MaskedTextField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.text = $text
+        // The same field serves a BIP39 and a SLIP-39 passphrase when the backup
+        // type is switched, so its name follows the kind.
+        if field.placeholder != placeholder { field.placeholder = placeholder }
+        if field.accessibilityIdentifier != identifier { field.accessibilityIdentifier = identifier }
         // Never write into a field someone is typing in: a stale value from an
         // update that happens between keystrokes would wipe what they just typed.
         if !field.isFirstResponder, field.text != text { field.text = text }

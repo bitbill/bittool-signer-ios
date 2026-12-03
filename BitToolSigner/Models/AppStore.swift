@@ -23,6 +23,9 @@ final class AppStore: ObservableObject {
     /// KH v2 identity signatures, one per wallet that has one. A wallet saved
     /// before version 1.1.0 is absent here until its password is entered once.
     @Published private(set) var walletIdentities: [UUID: WalletIdentitySignature] = [:]
+    /// BIP39 or SLIP-39, and whether there is a passphrase, for the wallet page.
+    /// A wallet saved before version 1.3.0 is absent until its password is entered.
+    @Published private(set) var walletBackups: [UUID: WalletBackupFacts] = [:]
     @Published private(set) var duplicateWalletIDs: Set<UUID> = []
     @Published private(set) var review: TransactionReview?
     @Published private(set) var plan: SigningPlan?
@@ -130,15 +133,18 @@ final class AppStore: ObservableObject {
             let originals = try await vault.list()
             var displayed: [VaultMetadata] = [], indexes: [UUID: WalletPublicMetadata] = [:]
             var statuses: [UUID: PublicMetadataStatus] = [:], identities: [UUID: WalletIdentitySignature] = [:]
+            var backups: [UUID: WalletBackupFacts] = [:]
             let key = originals.isEmpty ? nil : try? await vault.publicDataKey(createIfMissing: false)
             for wallet in originals {
                 let snapshot = await publicRepository.snapshot(walletID: wallet.id, key: key)
                 displayed.append(VaultMetadata(id: wallet.id, name: snapshot.displayName ?? wallet.name, createdAt: wallet.createdAt))
                 indexes[wallet.id] = snapshot.metadata; statuses[wallet.id] = snapshot.status
                 if let identity = snapshot.identity { identities[wallet.id] = identity }
+                if let backup = snapshot.backup { backups[wallet.id] = backup }
             }
             guard loading == reloadEpoch else { return }
             wallets = displayed; publicWallets = indexes; metadataStatuses = statuses; walletIdentities = identities
+            walletBackups = backups
             clearConnectPrefetch(); scheduleConnectPrefetch()
             walletLoadSucceeded = true
             let grouped = Dictionary(grouping: indexes.keys, by: { indexes[$0]?.walletKeyId ?? "" })
@@ -174,12 +180,14 @@ final class AppStore: ObservableObject {
         guard let words = result["mnemonic"] as? String ?? result["value"] as? String else { throw AppIssue.message(String(localized: "Unable to generate recovery phrase.", bundle: AppText.bundle)) }
         return words
     }
-    /// Validates a canonical phrase (generated, or already chosen on import) in
-    /// any of the ten BIP39 languages, including its checksum.
-    @discardableResult
-    func validateMnemonic(_ phrase: String) async throws -> BIP39Mnemonic.Canonical {
+    /// The words a wallet's seed is derived from, as the vault stores them: a
+    /// SLIP-39 backup with a single share, as its normalized words; otherwise a
+    /// BIP39 phrase in canonical form, in any of the ten BIP39 languages,
+    /// checksum included. A phrase that is neither is refused.
+    func canonicalRecoveryPhrase(_ phrase: String) async throws -> String {
         try Task.checkCancellation()
-        return try BIP39Mnemonic.validatedCanonical(phrase)
+        if let share = SLIP39.canonicalSingleShare(phrase) { return share }
+        return try BIP39Mnemonic.validatedCanonical(phrase).phrase
     }
 
     @discardableResult
@@ -189,8 +197,8 @@ final class AppStore: ObservableObject {
         let epoch = securityEpoch
         guard passphrase.utf8.count <= 1024 else { throw AppIssue.message(String(localized: "The BIP39 passphrase exceeds 1,024 UTF-8 bytes.", bundle: AppText.bundle)) }
         // The vault always stores the canonical words the seed is derived from.
-        let mnemonic = try await validateMnemonic(mnemonic).phrase
-        let seed = try BIP39Seed.hex(mnemonic: mnemonic, passphrase: passphrase)
+        let mnemonic = try await canonicalRecoveryPhrase(mnemonic)
+        let seed = try WalletSeed.hex(mnemonic: mnemonic, passphrase: passphrase)
         let raw = try await engine.run(operation: "derivePublicIndex", parameters: ["seed": seed])
         try requireSession(epoch)
         let index = try WalletPublicMetadata(raw)
@@ -208,7 +216,8 @@ final class AppStore: ObservableObject {
         let id = UUID()
         guard let key = try await vault.publicDataKey(createIfMissing: true) else { throw VaultError.deviceKeyUnavailable }
         try await publicRepository.save(index, walletID: id, displayName: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        identity: identity, key: key)
+                                        identity: identity, backup: WalletBackupFacts(mnemonic: mnemonic, passphrase: passphrase),
+                                        key: key)
         let metadata: VaultMetadata
         do {
             try requireSession(epoch)
@@ -226,7 +235,7 @@ final class AppStore: ObservableObject {
     func completeSetup(walletID: UUID, password: String) async throws {
         guard wallets.contains(where: { $0.id == walletID }) else { throw VaultError.walletNotFound }
         let epoch = securityEpoch, sensitive = sensitiveEpoch
-        let (raw, seed) = try await authenticatedPublicIndex(walletID: walletID, password: password, epoch: epoch)
+        let (raw, seed, backup) = try await authenticatedPublicIndex(walletID: walletID, password: password, epoch: epoch)
         try requireSession(epoch)
         guard sensitive == sensitiveEpoch else { throw CancellationError() }
         let index = try WalletPublicMetadata(raw)
@@ -235,7 +244,7 @@ final class AppStore: ObservableObject {
         // encrypted wallet, never the old cache, is the identity authority.
         guard let key = try await vault.publicDataKey(createIfMissing: true) else { throw VaultError.deviceKeyUnavailable }
         try await publicRepository.save(index, walletID: walletID, displayName: walletLabel(for: walletID),
-                                        identity: identity, key: key)
+                                        identity: identity, backup: backup, key: key)
         await reload()
         // Existing duplicate encrypted records are preserved and reported; the
         // resolver rejects an ambiguous identity instead of deleting user data.
@@ -266,10 +275,11 @@ final class AppStore: ObservableObject {
         let secret = try await vault.unlock(id: walletID, password: password)
         try requireSession(epoch)
         guard sensitive == sensitiveEpoch else { throw CancellationError() }
-        let identity = try await signWalletIdentity(seed: try BIP39Seed.hex(mnemonic: secret.mnemonic, passphrase: secret.passphrase),
+        let identity = try await signWalletIdentity(seed: try WalletSeed.hex(mnemonic: secret.mnemonic, passphrase: secret.passphrase),
                                                     walletKeyId: existing.walletKeyId, epoch: epoch)
         guard let key = try await vault.publicDataKey(createIfMissing: false) else { throw VaultError.deviceKeyUnavailable }
         try await publicRepository.saveIdentity(identity, walletID: walletID, key: key)
+        await recordBackup(WalletBackupFacts(mnemonic: secret.mnemonic, passphrase: secret.passphrase), walletID: walletID)
         await reload()
     }
 
@@ -286,11 +296,26 @@ final class AppStore: ObservableObject {
     }
     #endif
 
-    private func authenticatedPublicIndex(walletID: UUID, password: String, epoch: UUID) async throws -> ([String: Any], String) {
+    private func authenticatedPublicIndex(walletID: UUID, password: String, epoch: UUID) async throws -> ([String: Any], String, WalletBackupFacts) {
         let secret = try await vault.unlock(id: walletID, password: password)
         try requireSession(epoch)
-        let seed = try BIP39Seed.hex(mnemonic: secret.mnemonic, passphrase: secret.passphrase)
-        return (try await engine.run(operation: "derivePublicIndex", parameters: ["seed": seed]), seed)
+        let seed = try WalletSeed.hex(mnemonic: secret.mnemonic, passphrase: secret.passphrase)
+        return (try await engine.run(operation: "derivePublicIndex", parameters: ["seed": seed]), seed,
+                WalletBackupFacts(mnemonic: secret.mnemonic, passphrase: secret.passphrase))
+    }
+
+    /// Files what kind of backup a wallet comes from, once its password has been
+    /// entered: how a wallet saved before version 1.3.0 gets the ticks under
+    /// Show Recovery Phrase. Only the published value and the sidecar change, no
+    /// reload, so a signing session in progress is not disturbed; a failed write
+    /// leaves things as they were and is tried again next time.
+    private func recordBackup(_ backup: WalletBackupFacts, walletID: UUID) async {
+        guard walletBackups[walletID] != backup, publicWallets[walletID] != nil,
+              let key = try? await vault.publicDataKey(createIfMissing: false) else { return }
+        do {
+            try await publicRepository.saveBackup(backup, walletID: walletID, key: key)
+            walletBackups[walletID] = backup
+        } catch {}
     }
 
     func renameWallet(walletID: UUID, name: String) async throws {
@@ -533,8 +558,10 @@ final class AppStore: ObservableObject {
                                         epoch: UUID, requestID: UUID, riskAcknowledged: Bool) async throws -> [String: Any] {
         let secret = try await vault.unlock(id: task.walletID, password: password)
         try requireSession(epoch, requestID: requestID)
+        await recordBackup(WalletBackupFacts(mnemonic: secret.mnemonic, passphrase: secret.passphrase), walletID: task.walletID)
+        try requireSession(epoch, requestID: requestID)
         var parameters: [String: Any] = ["request": request, "plan": plan.raw, "taskId": task.id,
-                                         "seed": try BIP39Seed.hex(mnemonic: secret.mnemonic, passphrase: secret.passphrase),
+                                         "seed": try WalletSeed.hex(mnemonic: secret.mnemonic, passphrase: secret.passphrase),
                                          "riskAcknowledged": riskAcknowledged]
         if let previousResultData { parameters["previousResult"] = try object(previousResultData) }
         return try await engine.run(operation: "signPlanTask", parameters: parameters)
@@ -545,15 +572,19 @@ final class AppStore: ObservableObject {
         let secret = try await vault.unlock(id: walletID, password: password)
         try requireSession(epoch)
         guard sensitive == sensitiveEpoch else { throw CancellationError() }
+        await recordBackup(WalletBackupFacts(mnemonic: secret.mnemonic, passphrase: secret.passphrase), walletID: walletID)
+        // The write above is a suspension point: check again before handing the phrase out.
+        try requireSession(epoch)
+        guard sensitive == sensitiveEpoch else { throw CancellationError() }
         return secret
     }
-    /// The wallet this exact recovery phrase and BIP39 passphrase already
-    /// belong to, if any. Public derivation only: nothing here reads a vault,
+    /// The wallet this exact recovery phrase and passphrase already belong to,
+    /// if any. Public derivation only: nothing here reads a vault,
     /// asks for a password or returns a secret.
     func existingWallet(mnemonic: String, passphrase: String) async throws -> UUID? {
         let epoch = securityEpoch
-        let canonical = try await validateMnemonic(mnemonic).phrase
-        let raw = try await engine.run(operation: "derivePublicIndex", parameters: ["seed": try BIP39Seed.hex(mnemonic: canonical, passphrase: passphrase)])
+        let canonical = try await canonicalRecoveryPhrase(mnemonic)
+        let raw = try await engine.run(operation: "derivePublicIndex", parameters: ["seed": try WalletSeed.hex(mnemonic: canonical, passphrase: passphrase)])
         try requireSession(epoch)
         let key = try WalletPublicMetadata(raw).walletKeyId
         return publicWallets.first { $0.value.walletKeyId == key }?.key
@@ -567,8 +598,8 @@ final class AppStore: ObservableObject {
     func resetPassword(walletID: UUID, mnemonic: String, passphrase: String, newPassword: String) async throws {
         guard let existing = publicWallets[walletID] else { throw AppIssue.message(String(localized: "This wallet needs repair before its password can be reset.", bundle: AppText.bundle)) }
         let epoch = securityEpoch
-        let canonical = try await validateMnemonic(mnemonic).phrase
-        let raw = try await engine.run(operation: "derivePublicIndex", parameters: ["seed": try BIP39Seed.hex(mnemonic: canonical, passphrase: passphrase)])
+        let canonical = try await canonicalRecoveryPhrase(mnemonic)
+        let raw = try await engine.run(operation: "derivePublicIndex", parameters: ["seed": try WalletSeed.hex(mnemonic: canonical, passphrase: passphrase)])
         try requireSession(epoch)
         let derived = try WalletPublicMetadata(raw)
         guard derived.walletKeyId == existing.walletKeyId else {
@@ -578,11 +609,12 @@ final class AppStore: ObservableObject {
         // The seed is in hand and verified against this wallet, so a wallet from
         // before version 1.1.0 gets its identity signature here too, silently.
         if walletIdentities[walletID] == nil,
-           let identity = try? await signWalletIdentity(seed: try BIP39Seed.hex(mnemonic: canonical, passphrase: passphrase),
+           let identity = try? await signWalletIdentity(seed: try WalletSeed.hex(mnemonic: canonical, passphrase: passphrase),
                                                         walletKeyId: existing.walletKeyId, epoch: epoch),
            let key = try? await vault.publicDataKey(createIfMissing: false) {
             try? await publicRepository.saveIdentity(identity, walletID: walletID, key: key)
         }
+        await recordBackup(WalletBackupFacts(mnemonic: canonical, passphrase: passphrase), walletID: walletID)
         // The password that was authorizing this session is gone.
         suspend()
         await reload()

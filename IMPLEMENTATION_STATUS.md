@@ -1,9 +1,10 @@
-# BitTool Signer implementation status · Revision 17 (17 November 2026)
+# BitTool Signer implementation status · Revision 19 (1 December 2026)
 
 This log records what was changed in each round, what was tested, and — just as importantly —
-what has **not** been verified. Newest revisions first. Version **1.1.0 (2)**, iOS 17 minimum,
+what has **not** been verified. Newest revisions first. Version **1.3.0 (1)**, iOS 17 minimum,
 with Liquid Glass on iOS 26 and native fallbacks on iOS 17 and 18. Version 1.0.0 (1) was uploaded
-to App Store Connect from tag `v1.0.0`; this round is the first change on top of it.
+to App Store Connect from tag `v1.0.0`; 1.1.0 (2) is tag `v1.1.0` (Revisions 12–17); Revisions 18
+and 19 are on top of it. 1.2.0 (3), Revision 18, was never released; 1.3.0 carries it.
 
 The app has not shipped, so each round adopts the new storage format directly and does not
 migrate older development data. The product decisions (D01–D28) of the original Revision 1
@@ -12,6 +13,126 @@ request: Bitcoin now exports an Account XPUB by default, the leaf-public-key mod
 export any address index, and Ownbit and its display rules were removed. That specification was a
 pre-implementation work order whose decisions this log supersedes in places, so it is no longer
 published here; it remains in the Git history from the initial commit.
+
+## Revision 19 (1 December 2026): SLIP-39 import, and the passphrase field kept from iOS's password generator — 1.3.0 (1)
+
+**Where it came from.** The owner asked for SLIP-39 as a second import type, in two tabs as
+Ownbit iOS has them with BIP39 the default, for version 1.3.0, and whether BitTool Wallet, unchanged,
+can pair with a SLIP-39 wallet and sign on BTC, EVM, TRON and Solana. Ownbit's implementation
+(`BILSlip39.swift`, `WalletModel+Slip39.swift`) was read for scope: single-share backups only,
+the master secret used as the seed, Trezor's paths.
+
+| Item | Before | Now |
+| --- | --- | --- |
+| SLIP-39 import | BIP39 only | The import screen has a BIP39 \| SLIP-39 picker in its toolbar, BIP39 selected. Scanning a share selects SLIP-39; a BIP39 phrase or SeedQR selects BIP39. `Core/SLIP39.swift` implements SLIP-0039 natively: the 1,024-word list (SHA-256 `b19efd8b…3620`, the same as the specification's and Ownbit's), RS1024 with both customizations (`shamir`, `shamir_extendable`), the share fields, and the four-round Feistel decryption with PBKDF2-HMAC-SHA256 ((10000 << e) / 4 iterations per round; salt `shamir` + identifier, empty when extendable), wiping intermediates with `memset_s`. Only a backup with a single share is accepted (group threshold and count 1, member threshold 1), 20 or 33 words. The live status, the word suggestions above the keyboard and the errors follow the tab: an unknown word, a wrong word count, a failed checksum, and one share of a backup that needs several are each named, and words typed under the wrong tab are recognized and the right tab named. The passphrase is printable ASCII only (≤ 1,024 bytes), as on Trezor |
+| Storage and derivation | — | The vault format is unchanged: it stores the share's canonical lowercase words, and `RecoveryPhraseKind.of` tells the kind from the words (a share's wordlist and RS1024 checksum cannot be satisfied by a BIP39 phrase; tested both ways). `WalletSeed.hex` — the SLIP-39 master secret, else the BIP39 seed — replaces `BIP39Seed.hex` at all seven call sites, and `canonicalRecoveryPhrase` replaces `validateMnemonic` in create, existing-wallet detection and password reset |
+| Engine | `withSeedInput` accepted only a 64-byte seed | It accepts 16, 32 or 64 bytes (a SLIP-39 master secret is the BIP32 and SLIP-10 seed, as on Trezor). Every derivation, pairing, KH v2 and signing path already went through it; nothing else changed |
+| Backup page | — | Words and QR code as for BIP39, with the passphrase named without "BIP39". Recovery Cards are not offered for a share: their 2-of-3 layout and entropy warning are written for BIP39 phrases |
+| Passphrase AutoFill (in 1.0–1.2) | Focusing the BIP39 passphrase field on the iOS 26.4 simulator brought up "Use Strong Password?". "Fill Strong Password" would have put a generated passphrase in — a different, empty wallet — and saved it to Passwords. The empty content type and empty `passwordRules` meant to prevent this did not; no UI test had ever typed into this field. Removing `passwordRules`, and a nil content type, were each tried and did not help | Fields being set use the `.oneTimeCode` content type, for which iOS never generates a password — the fix Ownbit's import already uses (`BILPassphraseField`, found there on 2026-10-12, attributed to two adjacent secure fields read as a sign-up form). It should have been looked up there first. Both UI tests below type into the BIP39 and SLIP-39 passphrase fields and fail if the sheet takes the focus. The wallet password fields (plain SwiftUI `SecureField`) never showed the sheet and are unchanged |
+| Backup kind on the wallet page | — | Under the Security heading, above Show Recovery Phrase, three grey ticks: BIP39, SLIP-39, Passphrase (the names stay as written in every language, as Ownbit shows "(Passphrase)"). They come from `WalletBackupFacts` — the format and whether a passphrase exists, never the passphrase — kept in the public sidecar beside the identity signature under the same HMAC, written on create, import and repair and kept when an index is rebuilt. A wallet saved before 1.3.0 is BIP39 (nothing else could be imported) and shows a dash for Passphrase until its password is entered once — showing the phrase, signing, signing the identity or resetting the password records it, without a reload, so a signing session is not disturbed |
+| SLIP-39 phrase page | — | An info callout, "SLIP-39 backup": a single-share backup as a Trezor makes it, restorable only in a wallet that supports SLIP-39. Security Tips for a share leave out the recovery-cards tip and say the passphrase is a Trezor hidden wallet's |
+| Terms of Use 1.2 | v1.1 (16 October 2026) | Reviewed against Ownbit's terms of 29 November 2026 and revised (effective 1 December 2026, 19 sections). The App Store section no longer says Apple's standard EULA prevails in a conflict: that EULA caps the developer's liability at USD 50 and chooses California law, so the sentence could replace both the zero-liability clause and Singapore law, and Apple does not require it. Added: who may use the app (18 or the age of majority, sanctions); copies built by others from the source are not ours; a signature made with your keys is yours wherever and by whomever it was made; reviews, risk levels and warnings are aids and no warning does not mean safe; the "BitTool Parties" (affiliates, directors, officers, employees, contractors, agents, licensors) share the zero liability; a USD 100 ceiling if zero cannot stand; indemnity covers reports, claims and requests for help, plus a release from disputes with others; no false reports; a section on help with incidents (voluntary, may ask for a police report, analysis is not an admission); no class actions and a one-year limit, as far as the law allows; force majeure and English prevailing. SLIP-39: any passphrase, recovery cards for BIP39 only, and check the addresses of an imported backup. Survival and cross-references renumbered (the old dispute section pointed at section 15 for the contact address; it is 19). Not reviewed by a lawyer |
+| Legal pages | — | The bundled documents mark a few phrases `**bold**`, which `Text(String)` showed as literal asterisks. `LegalDocumentView.styled` reads inline Markdown only and strips any link |
+| UI test helper | `dismissKeyboard` tapped the middle of the navigation bar | That is now the BIP39 \| SLIP-39 picker, and the tap switched the backup type. The helper uses the keyboard's Done button and otherwise taps left of the picker |
+| Version | 1.2.0 (3) | **1.3.0 (1)**: engine banner, manifest, capabilities, `package.json`, the lockfile root, and the Xcode project (six configurations) |
+
+**BitTool Wallet, unchanged.** The wallet-level pairing code carries only public keys (BIP84,
+BIP86, BIP49 and BIP44 account xpubs, the EVM and TRON account xpubs, Solana addresses) and
+the KH v2 identity signature, all derived from the seed whatever kind of backup produced it; the
+payload format is identical. `engine/test/slip39-wallet.test.mjs` builds a SLIP-39 wallet from
+official vector 1, checks its public index against an independent BIP32/SLIP-10 derivation,
+creates the pairing code, decodes it with `decodeWalletPairing`, and signs a request of each kind
+BitTool Wallet sends — an EIP-1559 transaction and a personal message, a Solana transfer, a TRX
+transfer and a BIP84 PSBT — verifying every signature against the paired keys. BitTool Wallet
+itself was not run.
+
+**Engine bundle.** SHA-256 `d484d99dc0dffdf76dfd543a51cb21b2395d60b2dc4d4aaacd08098f94e29e37`,
+**1,203,860** bytes (was `e1e0bcd6…`, 1,203,830). Rebuilt in an isolated directory: byte-identical,
+`bundle-manifest.json` too; no network or `eval` primitives. Handoff `source-snapshot.json` and
+`SHA256SUMS.json` regenerated.
+
+**Translations.** 23 new interface strings in 20 languages; catalogue 1665 → **1688** keys. Where
+a language's word for the BIP39 passphrase is its word for password (es, es-419, pl, pt-BR, pt-PT,
+tr), the bare "Passphrase" keeps "SLIP-39" in it, so it cannot be read as the wallet password.
+
+**Tests.** Engine **273/273** (was 269): `slip39-wallet.test.mjs` (the public index from 128- and
+256-bit master secrets; seeds of 16, 32 and 64 bytes accepted and 0, 8, 20, 48, 63 and 65 refused;
+pairing; signing on four chains). Native **204 tests in 27 suites** (was 196 in 26):
+`PassphraseFieldTests` checks the one-time-code content type; `SLIP39Tests` — the backup facts
+(recorded on create, kept across a rebuilt index, filled in for a pre-1.3.0 wallet when its phrase is
+shown and persisted), and the wordlist digest, the four official vectors (128/256-bit, plain and extendable,
+passphrase `TREZOR`) through `SLIP39.seedHex` and `WalletSeed.hex`, a BIP39 phrase never read as a
+share, each problem reported (a share of a 2-of-n backup with a valid checksum is refused and
+derives nothing), the ASCII passphrase rule, and a full import through `WalletSetupModel` and
+`AppStore` (wrong-tab hints, normalization, a non-ASCII passphrase refused, fingerprint `828ECAB2`,
+the identity signature present, the wallet recognized again, another passphrase another wallet,
+a duplicate refused, password reset). UI: `testImportsASLIP39BackupWithASingleShare` imports
+vector 1 with its passphrase through the screens, finds `828ECAB2` on the wallet card, the SLIP-39
+and Passphrase ticks on the wallet page, the SLIP-39 note and no recovery cards on the phrase page,
+and Security Tips without the cards tip;
+`ScreenshotTour/testSLIP39ImportScreens` captures both tabs in English and Simplified Chinese.
+The whole functional UI suite, `BitToolSignerUITests`, ran serially (iPhone 17 Pro · iOS 26.4
+simulator): **19/19** after the backup ticks and the SLIP-39 phrase page; after the ticks moved under
+the Security heading and Terms 1.2, **18/19** in a slow run (1,831 s against 1,285 s), the miss being
+`testConnectAndAddressesUsePublicDataOnly` waiting for the TRON address header — a page this round did
+not touch — which passed when rerun on its own. The settings test now checks Terms 1.2 and that no
+`**` is drawn.
+
+**Not verified in this round.** Nothing was tested on a device, and no backup made by a real
+Trezor was imported — only the official SLIP-0039 vectors, which are Trezor's own. The Android
+signer has neither the engine change nor the SLIP-39 screens, so a SLIP-39 wallet exists only on
+iOS until it is ported. Backups with more than one share are refused, not combined. The 16 new
+strings were written by AI and not read by a native speaker. With the one-time-code content type,
+iOS may offer a code from Messages above the keyboard in the passphrase field; that was accepted
+as the lesser problem and not seen on a device.
+
+## Revision 18 (25 November 2026): the Solana contract notice, Compute Budget 1 and 4, every refusal translated — 1.2.0 (3)
+
+**Where it came from.** A read-only check of how the signer shows popular Solana dApps
+(`wallet-ios-core/docs/bittool-signer-sol/01-bittool-signer-ios.md`). The bundled library was
+fine — 262 Solana entries, Jupiter, Raydium, Orca, Meteora and Pump.fun among them — but a Jupiter
+swap and a call to a program nobody published looked the same, a real Jupiter swap from mainnet
+was refused outright, and about a hundred refusals reached people in English.
+
+| Item | What was wrong | Fix |
+| --- | --- | --- |
+| Contract notice | EVM and TRON reviews carry `review.contract`, which the app draws as the known (orange) or unlisted (grey) card. Solana carried none, so a swap through Jupiter and a call to an unknown program had the same card, risk, warnings and checkbox | `parseSolana` names the program the transaction hands control to: the first top-level program the library does not list (`known: false`), else the first listed one that is not `infra` (`known: true`, name, protocol, category). Infrastructure only — a plain transfer — and messages get no notice. Programs the engine decodes count too (native staking shows the Stake Program). Role is always `contract`. Risk, decode status, warnings and the acknowledgement are unchanged, and no warning is added. The app needed no change to show it |
+| Compute Budget | Only instructions 2 and 3 were accepted; anything else threw `UNSUPPORTED` outside the raw-bytes fallback, so the whole request was refused. A Jupiter v6 swap on mainnet (`5AhCbekC…`, v0, one lookup table, instructions 2/3/4) could not be reviewed | **An omission, not a choice.** Agave's `compute-budget-instruction` accepts 1 `RequestHeapFrame(u32)` (a multiple of 1024 from 32 to 256 KiB), 2, 3 and 4 `SetLoadedAccountsDataSizeLimit(u32)` (non-zero; larger values are clamped), rejects the retired 0 and any other discriminant, and refuses a kind given twice; neither 1 nor 4 enters the fee. Nothing here said otherwise: `capabilities()` lists no such refusal, the docs said Compute Budget was supported, no test covered 1 or 4, the message had no translation, and every other program shows an unknown instruction as raw bytes. Now 1 and 4 are decoded into Details with Agave's ranges, a duplicate is still refused, 0 is refused with a sentence a person can read, and a newer instruction is shown as raw bytes (high risk) instead of refusing the transaction. The fee bound still uses only 2 and 3 |
+| Translations | `warning-coverage.test.mjs` scanned only `check()`; the native test reported `refusalSource` without requiring it. 97 refusals had no key | The engine test now scans `check()`, `fail()` and `ensure()`, and a new test requires a `%@` template for every refusal assembled from a value. The corpus scanner no longer collects pieces of a concatenation. `ReviewTextCoverageTests` requires `refusalSource` in every language and checks that every category the library uses is translated. Catalogue 1538 → **1665** keys: 99 refusals (three are new, for Compute Budget), 4 templates (`Missing Bitcoin account for %@`, `Unsupported typed data type: %@`, `%@ must be bytes`, `%@ has invalid length`; templates 96 → **100**), 2 Details labels, 10 category words, 11 Solana token and stake actions, and the 7702 headline "Hands another account to a contract on every chain" |
+| Category words | The 11 library categories were drawn in English (only `token` had a key) | `ReviewText.category` translates them on the contract card, in the settings directory (and its search) and at the end of the `Program (known)` / `Contract (known)` / `Spender (known contract)` Details values. Names and protocols stay as written |
+
+**Solana v1 transactions — evaluated, not built.** Version byte 0x81 is SIMD-0385, "Transaction V1
+Format" (status Activated in the SIMD repository; feature `enable_tx_v1`; mainnet activation not
+confirmed from the sources read, though the owner's sample saw such transactions on 2026-11-25). A
+v1 message has no address lookup tables, carries priority fee, unit limit, loaded-data limit and
+heap size in a header config (Compute Budget instructions are ignored for configuration), and may
+be up to 4096 bytes. The engine refuses it at three points: the version check, the 1232-byte
+decode limit and the packet check. Supporting it means a second message parser, fee rules taken
+from the config, and larger QR payloads. Until a wallet or Jupiter's API sends v1 for transactions
+people sign by hand, the refusal ("Only legacy and version 0 Solana messages are supported.",
+translated) is the honest answer; revisit when one does.
+
+**Engine bundle.** SHA-256 `e1e0bcd648be5fdc2fbdcd77dec489be75792d91782ce754de9d6debb97ea3d1`,
+**1,203,830** bytes (was `f774f1f2…`, 1,203,208). Rebuilt in an isolated directory: byte-identical,
+`bundle-manifest.json` too; no network or `eval` primitives. Version 1.1.0 → **1.2.0**, build 2 →
+**3** (engine banner, manifest, capabilities, `package.json`, the lockfile root, which had said
+1.0.0, and the Xcode project). Handoff `source-snapshot.json` and `SHA256SUMS.json` regenerated.
+
+**Tests.** Engine **269/269** (was 265): two in `hardening.test.mjs` (Compute Budget ranges,
+duplicates, the retired 0, a newer opcode, and the mainnet swap stored as
+`test/fixtures/solana-mainnet-compute-budget-4.json`), the Solana notice in
+`known-contracts.test.mjs` (Jupiter, an unlisted program in either order, a transfer, Compute
+Budget with a memo, a lookup-table v0 message, seven DEX programs, native staking, a message), and
+the assembled-refusal test. Native **196 tests in 26 suites** (was 192): the mainnet swap through
+the real engine to the card, an unlisted Solana program, category coverage in 20 languages, and
+the category part of a known-contract value. UI: `ScreenshotTour/testSolanaContractNotice`
+captures the four review cases and the contract list in English and Simplified Chinese.
+
+**Not verified in this round.** The 127 new strings were written by AI and not read by a native
+speaker. Nothing was tested on a device. Agave's handling of trailing bytes after a Compute Budget
+payload was not confirmed (the engine refuses them, as it does for every program). Still English:
+the 8 Safe owner and module actions and the TRON staking actions and titles (built from protocol
+type names, one of which reads "Un Delegate Resource").
 
 ## Revision 17 (17 November 2026): the independent 1.1.0 audit, and three more from the Android port
 

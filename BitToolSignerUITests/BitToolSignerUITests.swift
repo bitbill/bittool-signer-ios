@@ -84,6 +84,85 @@ final class BitToolSignerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["welcome.create"].exists)
     }
 
+    /// A SLIP-39 backup with a single share, as a Trezor makes it: BIP39 is the
+    /// default tab, the words go under SLIP-39, and its passphrase opens the
+    /// hidden wallet. The words are the official SLIP-0039 test vector 1 (public),
+    /// whose master key has the fingerprint 828ECAB2 with the passphrase "TREZOR".
+    @MainActor
+    func testImportsASLIP39BackupWithASingleShare() throws {
+        let share = "duckling enlarge academic academic agency result length solution fridge kidney coal piece deal husband erode duke ajar critical decision keyboard"
+        let app = launch()
+        openSetup(.restore, in: app)
+        let input = app.textViews["recovery.input.visible"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let format = app.segmentedControls["setup.format"]
+        XCTAssertTrue(format.waitForExistence(timeout: 5))
+        XCTAssertTrue(format.buttons["BIP39"].isSelected, "BIP39 is the default backup type.")
+        format.buttons["SLIP-39"].tap()
+        XCTAssertTrue(format.buttons["SLIP-39"].isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["recovery.status"].label.contains("20 or 33 words"))
+        attach(app, "SLIP-39 tab")
+
+        // In chunks: one long typeText drops characters under load.
+        input.tap()
+        let words = share.split(separator: " ")
+        for start in stride(from: 0, to: words.count, by: 5) {
+            let end = min(start + 5, words.count)
+            input.typeText(words[start..<end].joined(separator: " ") + (end < words.count ? " " : ""))
+        }
+        XCTAssertEqual(input.value as? String, share)
+        XCTAssertTrue(app.descendants(matching: .any)["recovery.status"].label.contains("SLIP-39"))
+        dismissKeyboard(in: app)
+        setSwitch(app.switches["setup.usePassphrase"], on: true, in: app)
+        // Typing fails if iOS takes the focus for its "Use Strong Password?" sheet.
+        let continueButton = app.buttons["setup.import"]
+        scrollClear(of: continueButton, app.secureTextFields["Passphrase"], in: app)
+        typeWhenFocused("TREZOR", into: app.secureTextFields["Passphrase"], in: app)
+        dismissKeyboard(in: app)
+        scrollClear(of: continueButton, app.secureTextFields["Confirm passphrase"], in: app)
+        typeWhenFocused("TREZOR", into: app.secureTextFields["Confirm passphrase"], in: app)
+        dismissKeyboard(in: app)
+        XCTAssertFalse(app.secureTextFields["BIP39 passphrase"].exists, "A SLIP-39 passphrase is not called a BIP39 one.")
+        attach(app, "SLIP-39 share and passphrase")
+        tap(app.buttons["setup.import"], in: app)
+
+        assertStep(2, of: 2, in: app)
+        type(fixturePassword, into: app.secureTextFields["Wallet password"])
+        type(fixturePassword, into: app.secureTextFields["Confirm password"])
+        tap(app.buttons["setup.finish"], in: app)
+        XCTAssertTrue(app.staticTexts["Wallet Imported"].waitForExistence(timeout: 60))
+        tap(app.buttons["setup.done"], in: app)
+        let card = walletCards(in: app).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        XCTAssertTrue(card.label.contains("828ECAB2"), "The vector's master key: \(card.label)")
+        attach(app, "SLIP-39 wallet")
+
+        // The wallet page says which backup it is, without the password.
+        card.tap()
+        let show = app.buttons["detail.recoveryPhrase"]
+        XCTAssertTrue(scrollToExistence(show, in: app))
+        let kind = app.descendants(matching: .any)["detail.backupKind"].firstMatch
+        XCTAssertTrue(kind.exists, "The backup kind sits under the Security heading")
+        XCTAssertTrue(kind.label.hasPrefix("SLIP-39") && kind.label.contains("With a passphrase"), kind.label)
+        attach(app, "SLIP-39 wallet page")
+        // Its phrase page: the SLIP-39 note, no recovery cards, and tips without them.
+        tap(show, in: app)
+        type(fixturePassword, into: app.secureTextFields["Wallet password"])
+        tap(app.buttons["vaultManagement.submit"], in: app)
+        XCTAssertTrue(app.buttons["recovery.reveal"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["backup.slip39Note"].firstMatch.exists, "The SLIP-39 note")
+        XCTAssertFalse(app.buttons["backup.cards"].exists, "No recovery cards for a SLIP-39 share")
+        attach(app, "SLIP-39 phrase page")
+        tap(app.buttons["backup.tips"], in: app)
+        XCTAssertTrue(app.navigationBars["Security Tips"].waitForExistence(timeout: 3))
+        // List rows below the fold are not in the accessibility tree until scrolled to.
+        let hiddenWallet = element(containing: "Trezor hidden wallet", in: app)
+        for _ in 0..<4 where !hiddenWallet.waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(hiddenWallet.exists, "The passphrase tip names the Trezor hidden wallet")
+        XCTAssertFalse(element(containing: "Recovery cards", in: app).exists, "The cards tip is left out")
+        attach(app, "SLIP-39 security tips")
+    }
+
     @MainActor
     func testCreateRequiresRevealBackupCheckAndPassword() throws {
         let app = launch()
@@ -912,7 +991,12 @@ final class BitToolSignerUITests: XCTestCase {
         // Legal documents are part of the app: no browser, no network.
         tap(app.buttons["Terms of Use"], in: app)
         XCTAssertTrue(app.navigationBars["Terms of Use"].waitForExistence(timeout: 5))
-        XCTAssertTrue(element(containing: "Version 1.1", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "Version 1.2", in: app).waitForExistence(timeout: 5))
+        // Section 4 marks its warning bold: it is drawn bold, not as asterisks.
+        for _ in 0..<2 { app.swipeUp() }
+        XCTAssertTrue(element(containing: "nobody can put it right", in: app).waitForExistence(timeout: 3))
+        XCTAssertFalse(element(containing: "**", in: app).exists, "Bold is drawn, not shown as asterisks")
+        attach(app, "Terms of Use")
         goBack(in: app)
         tap(app.buttons["Privacy Policy"], in: app)
         XCTAssertTrue(app.navigationBars["Privacy Policy"].waitForExistence(timeout: 5))
@@ -1017,9 +1101,21 @@ final class BitToolSignerUITests: XCTestCase {
     @MainActor
     private func dismissKeyboard(in app: XCUIApplication) {
         guard app.keyboards.element(boundBy: 0).exists else { return }
-        let bar = app.navigationBars.firstMatch
-        guard bar.exists else { return }
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The keyboard's own Done button where it has one. The middle of the
+        // navigation bar is not neutral everywhere: on the import screen it holds
+        // the BIP39 / SLIP-39 picker, and a tap there switches the backup type.
+        let keyboardTop = app.keyboards.element(boundBy: 0).frame.minY
+        let done = app.buttons.matching(NSPredicate(format: "label == %@", "Done")).allElementsBoundByIndex
+            .first { $0.isHittable && abs($0.frame.midY - keyboardTop) < 80 }
+        if let done {
+            done.tap()
+        } else {
+            let bar = app.navigationBars.firstMatch
+            guard bar.exists else { return }
+            let picker = app.segmentedControls["setup.format"]
+            let x = picker.exists ? picker.frame.minX - 10 - bar.frame.minX : bar.frame.width / 2
+            bar.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: bar.frame.height / 2)).tap()
+        }
         for _ in 0..<10 where app.keyboards.element(boundBy: 0).exists { usleep(200_000) }
     }
 
@@ -1075,6 +1171,21 @@ final class BitToolSignerUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         let back = bar.buttons["BackButton"].exists ? bar.buttons["BackButton"] : bar.buttons.element(boundBy: 0)
         back.tap()
+    }
+
+    /// Types once the field has the keyboard. A field just scrolled into place
+    /// can still be moving when it is tapped, and the tap then misses it.
+    @MainActor
+    private func typeWhenFocused(_ text: String, into field: XCUIElement, in app: XCUIApplication,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5), file: file, line: line)
+        sleep(1)
+        for _ in 0..<3 {
+            field.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 2) { break }
+            sleep(1)
+        }
+        field.typeText(text)
     }
 
     @MainActor

@@ -41,23 +41,19 @@ struct RecoveryBackupPanel: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("backup.format")
 
+            if isSLIP39 {
+                Callout("This is a SLIP-39 backup with a single share, as a Trezor makes it. Only a wallet that supports SLIP-39 can restore it, such as a Trezor or the SLIP-39 tab of BitTool Signer’s import; a wallet that reads only BIP39 phrases will not accept these words.",
+                        title: "SLIP-39 backup")
+                    .accessibilityIdentifier("backup.slip39Note")
+            }
+
             switch format {
             case .words:
-                ProtectedRecoveryPhrase(words: words, passphrase: displayedPassphrase, privacy: wordsPrivacy, onReveal: onReveal)
-                HStack {
-                    Spacer()
-                    Button { showingCards = true } label: {
-                        HStack(spacing: 4) {
-                            Text("Recovery Cards")
-                            Image(systemName: "arrow.right").imageScale(.small)
-                        }
-                        .font(.subheadline.weight(.semibold))
-                    }
-                    .accessibilityHint("Splits the phrase across three cards. Any two restore it.")
-                    .accessibilityIdentifier("backup.cards")
-                }
+                ProtectedRecoveryPhrase(words: words, passphrase: displayedPassphrase, isSLIP39: isSLIP39,
+                                        privacy: wordsPrivacy, onReveal: onReveal)
+                if !isSLIP39 { cardsLink }
             case .qr:
-                RecoveryQRSection(words: words, hasPassphrase: hasPassphrase, privacy: qrPrivacy)
+                RecoveryQRSection(words: words, hasPassphrase: hasPassphrase, isSLIP39: isSLIP39, privacy: qrPrivacy)
             }
 
             if showsTipsLink {
@@ -65,7 +61,7 @@ struct RecoveryBackupPanel: View {
                     .padding(.top, 4)
             }
         }
-        .sheet(isPresented: $showingTips) { SecurityTipsSheet() }
+        .sheet(isPresented: $showingTips) { SecurityTipsSheet(isSLIP39: isSLIP39) }
         .sheet(isPresented: $showingCards) {
             RecoveryCardsSheet(words: words, hasPassphrase: hasPassphrase, onReveal: onReveal)
         }
@@ -78,7 +74,27 @@ struct RecoveryBackupPanel: View {
         }
     }
 
+    private var cardsLink: some View {
+        HStack {
+            Spacer()
+            Button { showingCards = true } label: {
+                HStack(spacing: 4) {
+                    Text("Recovery Cards")
+                    Image(systemName: "arrow.right").imageScale(.small)
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+            .accessibilityHint("Splits the phrase across three cards. Any two restore it.")
+            .accessibilityIdentifier("backup.cards")
+        }
+    }
+
     private var covered: Bool { isCovered || showingCards || showingTips }
+
+    /// A SLIP-39 backup is already its own scheme. The recovery cards are worked
+    /// out for BIP39 words (11 bits each, a checksum in the last), so they are
+    /// not offered for it.
+    private var isSLIP39: Bool { RecoveryPhraseKind.of(words.joined(separator: " ")) == .slip39 }
 }
 
 // MARK: - QR code
@@ -90,6 +106,7 @@ struct RecoveryBackupPanel: View {
 struct RecoveryQRSection: View {
     let words: [String]
     let hasPassphrase: Bool
+    var isSLIP39 = false
     @ObservedObject var privacy: RecoveryPrivacySession
 
     var body: some View {
@@ -120,7 +137,11 @@ struct RecoveryQRSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             if hasPassphrase {
-                Callout("It contains the \(words.count) words only. Your BIP39 passphrase is not included; restoring this wallet also needs the passphrase.", tone: .warning)
+                if isSLIP39 {
+                    Callout("It contains the \(words.count) words only. Your passphrase is not included; restoring this wallet also needs the passphrase.", tone: .warning)
+                } else {
+                    Callout("It contains the \(words.count) words only. Your BIP39 passphrase is not included; restoring this wallet also needs the passphrase.", tone: .warning)
+                }
             }
         }
         .recoveryPrivacy(privacy)
@@ -355,6 +376,8 @@ struct SecurityTipsButton: View {
 }
 
 struct SecurityTipsSheet: View {
+    /// A SLIP-39 share has no recovery cards, and its passphrase is Trezor's.
+    var isSLIP39 = false
     @Environment(\.dismiss) private var dismiss
 
     /// One safety tip. The SF Symbol is the identity, so the wording can be
@@ -369,7 +392,19 @@ struct SecurityTipsSheet: View {
     }
 
 
-    private let tips: [Tip] = [
+    private var tips: [Tip] {
+        Self.allTips.compactMap { tip in
+            guard isSLIP39 else { return tip }
+            switch tip.id {
+            case "rectangle.split.3x1": return nil
+            case "key": return Tip("key", "Back up the passphrase separately",
+                                   "If this wallet uses a passphrase (a Trezor hidden wallet), the words alone cannot restore it.")
+            default: return tip
+            }
+        }
+    }
+
+    private static let allTips: [Tip] = [
         Tip("pencil.and.list.clipboard", "Write it on paper",
          "Copy every word by hand, in order. Keep the paper somewhere safe from fire and water, apart from this device."),
         Tip("eye.slash", "Keep it offline",

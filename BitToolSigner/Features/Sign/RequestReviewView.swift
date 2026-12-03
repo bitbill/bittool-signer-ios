@@ -758,7 +758,7 @@ struct ReviewDetailsCard: View {
                 }
                 .font(.footnote.weight(.semibold))
             case .text:
-                Text(verbatim: field.value)
+                Text(verbatim: ReviewText.detailValue(label: field.label, value: field.value))
                     .font(looksTechnical(field.value) ? .footnote.monospaced() : .subheadline)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

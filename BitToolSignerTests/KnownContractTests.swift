@@ -207,6 +207,31 @@ struct KnownContractTests {
         #expect(ReviewSummaryCard.showsNotice(for: TransactionReview(raw)))
     }
 
+    /// Solana carries the notice too: the program the transaction hands control
+    /// to. Run through the real engine on a Jupiter swap taken from mainnet.
+    @Test func aSolanaSwapNamesItsProgramInItsOwnCard() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("engine/test/fixtures/solana-mainnet-compute-budget-4.json")
+        let fixture = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let request: [String: Any] = ["chain": "solana", "kind": "transaction", "message": try #require(fixture["message"] as? String)]
+        let review = TransactionReview(try await SigningEngine().run(operation: "review", parameters: ["request": request]))
+        let notice = try #require(review.contract)
+        #expect(notice.known)
+        #expect(notice.role == .contract)
+        #expect(notice.address == "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4")
+        #expect(notice.name == "Jupiter Aggregator v6 (swap program)")
+        #expect(notice.subtitle == "Jupiter · aggregator")
+        // A program is not the counterparty the summary shows, so the notice is its own card.
+        #expect(!ReviewSummaryCard.showsNotice(for: review))
+    }
+
+    @Test func anUnlistedSolanaProgramIsStatedAsUnlisted() throws {
+        let miss = try #require(contract(#"{"address": "8wFDhZ6pq1fUzu6DQTmB7ZVg8kp4Q6mZ6pYqYQkXbGAH", "role": "contract", "known": false}"#))
+        #expect(!miss.known)
+        #expect(miss.role == .contract)
+        #expect(miss.subtitle == nil)
+    }
+
     @Test func aReviewWithoutAContractHasNoNotice() throws {
         let raw = try #require(try JSONSerialization.jsonObject(with: Data(#"""
         {"chain": "bitcoin", "title": "Send bitcoin", "summary": "", "fields": [], "warnings": [], "requestHash": "ab"}

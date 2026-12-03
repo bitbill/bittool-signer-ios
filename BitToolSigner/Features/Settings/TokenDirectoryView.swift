@@ -265,7 +265,8 @@ private struct NetworkReferenceView: View {
         guard !text.isEmpty else { return contracts }
         return contracts.filter {
             $0.name.lowercased().contains(text) || $0.project.lowercased().contains(text)
-                || $0.category.lowercased().contains(text) || $0.address.lowercased().contains(text)
+                || $0.category.lowercased().contains(text) || ReviewText.category($0.category).lowercased().contains(text)
+                || $0.address.lowercased().contains(text)
         }
     }
 
@@ -343,7 +344,7 @@ private struct ContractRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: contract.name).font(.body.weight(.semibold)).lineLimit(2)
-                Text(verbatim: contract.project + " · " + contract.category)
+                Text(verbatim: contract.project + " · " + ReviewText.category(contract.category))
                     .font(.caption).foregroundStyle(.secondary)
                 Text(AddressFormatter.short(contract.address, leading: 8, trailing: 6))
                     .font(.caption.monospaced()).foregroundStyle(.secondary)
