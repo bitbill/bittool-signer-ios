@@ -833,6 +833,7 @@
 "Known public contract" = "已知公開合約";
 "Known public contract (operator)" = "已知公開合約（操作者）";
 "Known public contract (spender)" = "已知公開合約（被授權方）";
+"Known token" = "已收錄代幣";
 "Language" = "語言";
 "Leaf delegate" = "葉節點受託位址";
 "Leaf index" = "葉節點索引";
@@ -1559,6 +1560,7 @@
 "Token IDs in the signed listings may move amounts of this token instead of NFTs." = "已簽章掛單裡的 token ID 可能轉移的是這個代幣的數量，而不是 NFT。";
 "Token account" = "代幣帳戶";
 "Token amount (raw units)" = "代幣數量（原始單位）";
+"Token contract" = "代幣合約";
 "Token delegation authorizes another address to spend these assets." = "代幣委託會授權另一個地址動用這些資產。";
 "Token holder" = "代幣持有者";
 "Token owner" = "代幣擁有者";
@@ -1645,6 +1647,7 @@
 "Unknown: %@" = "無法辨識：%@";
 "Unlimited" = "無限額";
 "Unlimited permit" = "無上限 Permit";
+"Unlisted token" = "未收錄代幣";
 "Unlock" = "解鎖";
 "Unlock BitTool Signer. Signing still requires the wallet password." = "解鎖 BitTool Signer。簽署仍需錢包密碼。";
 "Unlock Metaplex token" = "解鎖 Metaplex 代幣";

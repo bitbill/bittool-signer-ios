@@ -23,7 +23,7 @@ cd engine && npm ci --ignore-scripts && npm run build
 shasum -a 256 ../BitToolSigner/Resources/signer.js
 ```
 
-For version 1.3.1 (build 6), check out tag `1.3.1` and run `scripts/release-manifest.sh` from the repository root. Compare the engine and tracked-file manifest hashes with the annotation printed by `git tag -l -n99 1.3.1`.
+For version 1.3.1 (build 7), check out tag `1.3.1` and run `scripts/release-manifest.sh` from the repository root. Compare the engine and tracked-file manifest hashes with the annotation printed by `git tag -l -n99 1.3.1`.
 
 ## Building
 

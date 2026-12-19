@@ -833,6 +833,7 @@
 "Known public contract" = "Kontrak publik yang dikenal";
 "Known public contract (operator)" = "Kontrak publik yang dikenal (operator)";
 "Known public contract (spender)" = "Kontrak publik yang dikenal (pihak yang diizinkan)";
+"Known token" = "Token dikenal";
 "Language" = "Bahasa";
 "Leaf delegate" = "Delegasi leaf";
 "Leaf index" = "Indeks leaf";
@@ -1559,6 +1560,7 @@
 "Token IDs in the signed listings may move amounts of this token instead of NFTs." = "Token ID dalam listing yang ditandatangani bisa memindahkan sejumlah token ini, bukan NFT.";
 "Token account" = "Akun token";
 "Token amount (raw units)" = "Jumlah token (satuan mentah)";
+"Token contract" = "Kontrak token";
 "Token delegation authorizes another address to spend these assets." = "Delegasi token memberi alamat lain izin membelanjakan aset ini.";
 "Token holder" = "Pemegang token";
 "Token owner" = "Pemilik token";
@@ -1645,6 +1647,7 @@
 "Unknown: %@" = "Tak dikenal: %@";
 "Unlimited" = "Tak terbatas";
 "Unlimited permit" = "Permit tanpa batas";
+"Unlisted token" = "Token tidak terdaftar";
 "Unlock" = "Buka kunci";
 "Unlock BitTool Signer. Signing still requires the wallet password." = "Buka kunci BitTool Signer. Penandatanganan tetap memerlukan kata sandi dompet.";
 "Unlock Metaplex token" = "Buka kunci token Metaplex";

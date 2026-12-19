@@ -1,7 +1,7 @@
-# BitTool Signer implementation status · Revision 21 (19 December 2026)
+# BitTool Signer implementation status · Revision 22 (19 December 2026)
 
 This log records what was changed in each round, what was tested, and — just as importantly —
-what has **not** been verified. Newest revisions first. Version **1.3.1 (6)**, iOS 17 minimum,
+what has **not** been verified. Newest revisions first. Version **1.3.1 (7)**, iOS 17 minimum,
 with Liquid Glass on iOS 26 and native fallbacks on iOS 17 and 18. Version 1.0.0 (1) was uploaded
 to App Store Connect from tag `v1.0.0`; 1.1.0 (2) is tag `v1.1.0` (Revisions 12–17); Revisions 18
 and 19 are on top of it. 1.2.0 (3), Revision 18, was never released; 1.3.0 carries it.
@@ -13,6 +13,30 @@ request: Bitcoin now exports an Account XPUB by default, the leaf-public-key mod
 export any address index, and Ownbit and its display rules were removed. That specification was a
 pre-implementation work order whose decisions this log supersedes in places, so it is no longer
 published here; it remains in the Git history from the initial commit.
+
+## Revision 22 (19 December 2026) · Asset details in Activity · 1.3.1 (7)
+
+Activity checks the fingerprint of each retained request before decoding it locally.
+For supported transfers, the [asset details](docs/Compatibility.md#asset-identification-in-activity)
+show the contract or mint, registry status, and the listed token's name and symbol.
+NFT details include the full token ID where applicable. ERC-1155 batches keep each
+ID and quantity. Only the latest 25 receipts can retain request data. Activity leaves
+asset details out when it has only a summary.
+
+### Build 7 checks
+
+- Node.js 24.24.0 and npm 10.8.2 reproduced the 1,233,670-byte engine with install
+  scripts disabled. All 310 engine tests and nine public signing round trips passed.
+- Xcode 27.3 built the unsigned arm64 iOS Release app. The embedded engine, contract
+  directory, token registry and icon index matched the source files. All 80 synthetic
+  review results matched. Each of the 20 translated catalogues matched all 1,820 keys.
+- The simulator passed 232 Swift Testing cases, three XCTest cases and five UI flows.
+  These covered TRC20 token identity, NFT details, approval warnings, TRON review
+  notes and password signing with history.
+
+The [verification guide](docs/Reproducible-Build.md) covers tag `1.3.1`. Physical-device
+testing and a full UI run remain outside these checks. The two Swift warnings noted
+in Revision 21 remain open.
 
 ## Revision 21 (19 December 2026) · Clear Signing and review priorities · 1.3.1 (6)
 
@@ -37,8 +61,7 @@ engine's risk decision and the user's confirmation requirements intact.
   Other UI flows and physical-device tests were outside this run. Two Swift compiler
   warnings remain in WalletSetupFlow and QRScannerView.
 
-The [verification guide](docs/Reproducible-Build.md) covers tag `1.3.1`. The build
-checks establish engine reproducibility. Security review remains open.
+The build checks establish engine reproducibility. Security review remains open.
 
 ## Revision 20 (18 December 2026) · Dice, network warnings and Bitcoin QR signing · 1.3.1 (2)
 

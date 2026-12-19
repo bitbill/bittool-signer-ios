@@ -1,10 +1,14 @@
-# BitTool Signer for iOS 1.3.1 (build 6)
+# BitTool Signer for iOS 1.3.1 (build 7)
 
 ## Check swaps and approvals before signing
 
 For supported operations on Ethereum, Base, Arbitrum One, BNB Smart Chain, TRON and Solana, review the input, minimum output or maximum spend, recipient and permissions. Check every step, including conditional and undecoded actions. Quotes and limits come from the transaction. Actual settlement depends on execution. See [Clear Signing](Clear-Signing.md) for coverage.
 
 Review and Activity now put critical risks and warnings first. Known contracts use an information icon. Tap **Additional information** for routine offline checks and fee explanations. Recognizing an address does not establish that an action is safe.
+
+## Identify tokens and NFTs in Activity
+
+Open a supported transfer in Activity to copy the token contract or Solana mint. Listed tokens show their symbol and name from the offline registry. For NFTs, check the full token ID or Solana asset identifier. These [details](Compatibility.md#asset-identification-in-activity) are available while the original request is stored and can be verified.
 
 ## Pair a Bitcoin multisig account and verify change
 

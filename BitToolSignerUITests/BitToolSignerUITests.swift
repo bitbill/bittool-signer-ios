@@ -8,6 +8,7 @@ import XCTest
 final class BitToolSignerUITests: XCTestCase {
     private let publicRecoveryPhrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
     private let fixturePassword = "Public-Test-Password1!"
+    private let tronTokenTransfer = "UR:TRON-SIGN-REQUEST/OXAOHDTEBKAOAEADCPAYAEAEAEAEAEAEAEAEFZVTWKWKSAPAEEHTPLADAYCTBGPTADBKEHJYKKJOIHDMIOJLJLIOJZIHHSJOINJKDMIAJLJNDLJOJPJLJYJLIAJLJZDMGHJPINIOIOIHJPGUJNHSJPJYFXJLJTJYJPHSIAJYBGJYBKBZFPSPHKMEBYWZNSCKCKAMBGIHQZPEMUWDCTDIGETSLEBGBZFPOLBBYAAXRPZCKSASLNOXDWKSWPNSLBKTVAUETTFNCPFYPTAHNSRKAEAEAEAEAEAEAEAEAEAEAEAEBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAERFHSGLJOLANBWNSAPAEEMHADLAOTSRFLAXADAATAADDYOYADLECSDWYKCSSRYKAEYKAEWKAEWKAHGOFPSPHKMEBYWZNSCKCKAMBGIHQZPEMUWDCTDIGETSLERTYLRHMT"
     private let publicSigningRequest = "UR:ETH-SIGN-REQUEST/OSADTPDAGDMYCNHYNLVAVSFZFYONCAGYWPFMSOFWPFAOHDECFWINJYGUINIOJTIHJPCXJOKPIDJZINIACXGOGACXIYINKSJYKPJPIHDMCXGLJLCXIYKPJTIEJKCXJLJPCXJOIHJPJNINJKJKINJLJTJKDMAXAXAAADAHTAADDYOEADLECSDWYKCSFNYKAEYKAEWKAEWKAOCYJKSKTNBKAMGHMKHDWSZCCNDNFZEOVEKIMHAEFSFPWPEEWPPLTNMWATJKGDKPIDJZINIACXJYIHJKJYCXIYINKSJYKPJPIHFWHGMKCH"
     /// Fixture 1 approving unlimited USDT to Permit2, whose address is in the
     /// bundled known-contract library at the same address on every EVM network.
@@ -809,6 +810,56 @@ final class BitToolSignerUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Review Request"].exists)
     }
 
+    @MainActor
+    private func activityAfterSigning(_ request: String) -> XCUIApplication {
+        let app = launch(fixtures: 1)
+        app.tabBars.buttons["Scan"].tap()
+        tap(app.buttons["signing.paste"], in: app)
+        typePayload(request, into: app.textViews["signing.payload"], in: app)
+        tap(app.buttons["signing.decode"], in: app)
+        let sign = app.buttons["signing.authorize"]
+        XCTAssertTrue(sign.waitForExistence(timeout: 20))
+        sign.tap()
+        let password = app.secureTextFields["Wallet password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        type(fixturePassword, into: password)
+        app.buttons["authorize.sign"].tap()
+        XCTAssertTrue(app.staticTexts["signature.title"].waitForExistence(timeout: 30))
+        tap(app.buttons["signature.done"], in: app)
+        app.tabBars.buttons["Activity"].tap()
+        let row = app.buttons["activity.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        return app
+    }
+
+    @MainActor
+    func testActivityShowsTRC20ContractAndRegistryIdentity() throws {
+        let app = activityAfterSigning(tronTokenTransfer)
+        let row = app.buttons["activity.row"].firstMatch
+        XCTAssertTrue(element(containing: "TR7NHq", in: app).waitForExistence(timeout: 8))
+        attach(app, "Token in Activity")
+        row.tap()
+        XCTAssertTrue(element(containing: "Known token", in: app).waitForExistence(timeout: 8))
+        XCTAssertTrue(element(containing: "Token contract", in: app).exists)
+        XCTAssertTrue(element(containing: "USDT", in: app).exists)
+        XCTAssertTrue(app.buttons["Copy address"].exists)
+        attach(app, "Token receipt")
+    }
+
+    @MainActor
+    func testActivityShowsNFTAddressAndID() throws {
+        // Public fixture 1, ERC-721 safeTransferFrom of #42 at 0x1111…1111.
+        let app = activityAfterSigning("UR:ETH-SIGN-REQUEST/OLADTPDAGDAEBYCPEOFYGOFGKTLONLPKRKSFUTWYZMAOHDMHAOYALGADLALRFRNYSGAELRKTECMWAELSADLNNBMWBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYLAROIEFWLRDMBAAEAEAEAEAEAEAEAEAEAEAEAEMKHDWSZCCNDNFZEOVEKIMHAEFSFPWPEEWPPLTNMWAEAEAEAEAEAEAEAEAEAEAEAECPCPCPCPCPCPCPCPCPCPCPCPCPCPCPCPCPCPCPCPAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEDRRTAXAAAAADAHTAADDYOEADLECSDWYKCSFNYKAEYKAEWKAEWKAOCYJKSKTNBKAMGHMKHDWSZCCNDNFZEOVEKIMHAEFSFPWPEEWPPLTNMWHPDNAAKN")
+        XCTAssertTrue(element(containing: "0x111111…1111", in: app).waitForExistence(timeout: 8))
+        app.buttons["activity.row"].firstMatch.tap()
+        XCTAssertTrue(element(containing: "NFT contract", in: app).waitForExistence(timeout: 8))
+        XCTAssertTrue(element(labeled: "Token ID", in: app).exists)
+        XCTAssertTrue(element(labeled: "42", in: app).exists)
+        XCTAssertTrue(app.buttons["Copy address"].exists)
+        XCTAssertFalse(element(containing: "Known token", in: app).exists)
+        attach(app, "NFT receipt")
+    }
+
     /// A public fixture TRC20 transfer has a visible energy budget and four
     /// background explanations. Opening them does not authorize a request.
     @MainActor
@@ -818,7 +869,7 @@ final class BitToolSignerUITests: XCTestCase {
         tap(app.buttons["signing.paste"], in: app)
         let payload = app.textViews["signing.payload"]
         XCTAssertTrue(payload.waitForExistence(timeout: 3))
-        typePayload("UR:TRON-SIGN-REQUEST/OXAOHDTEBKAOAEADCPAYAEAEAEAEAEAEAEAEFZVTWKWKSAPAEEHTPLADAYCTBGPTADBKEHJYKKJOIHDMIOJLJLIOJZIHHSJOINJKDMIAJLJNDLJOJPJLJYJLIAJLJZDMGHJPINIOIOIHJPGUJNHSJPJYFXJLJTJYJPHSIAJYBGJYBKBZFPSPHKMEBYWZNSCKCKAMBGIHQZPEMUWDCTDIGETSLEBGBZFPOLBBYAAXRPZCKSASLNOXDWKSWPNSLBKTVAUETTFNCPFYPTAHNSRKAEAEAEAEAEAEAEAEAEAEAEAEBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAERFHSGLJOLANBWNSAPAEEMHADLAOTSRFLAXADAATAADDYOYADLECSDWYKCSSRYKAEYKAEWKAEWKAHGOFPSPHKMEBYWZNSCKCKAMBGIHQZPEMUWDCTDIGETSLERTYLRHMT", into: payload, in: app)
+        typePayload(tronTokenTransfer, into: payload, in: app)
         tap(app.buttons["signing.decode"], in: app)
 
         let sign = app.buttons["signing.authorize"]

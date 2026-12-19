@@ -833,6 +833,7 @@
 "Known public contract" = "既知の公開コントラクト";
 "Known public contract (operator)" = "既知の公開コントラクト（オペレーター）";
 "Known public contract (spender)" = "既知の公開コントラクト（支出権限先）";
+"Known token" = "登録済みトークン";
 "Language" = "言語";
 "Leaf delegate" = "リーフの委任先";
 "Leaf index" = "リーフのインデックス";
@@ -1559,6 +1560,7 @@
 "Token IDs in the signed listings may move amounts of this token instead of NFTs." = "署名された出品のトークン ID は、NFT ではなくこのトークンの数量を動かす可能性があります。";
 "Token account" = "トークンアカウント";
 "Token amount (raw units)" = "トークン数量（生の単位）";
+"Token contract" = "トークンコントラクト";
 "Token delegation authorizes another address to spend these assets." = "トークンの委任は、別のアドレスにこれらの資産の支出を許可します。";
 "Token holder" = "トークン保有者";
 "Token owner" = "トークンの所有者";
@@ -1645,6 +1647,7 @@
 "Unknown: %@" = "不明：%@";
 "Unlimited" = "無制限";
 "Unlimited permit" = "無制限の Permit";
+"Unlisted token" = "未登録のトークン";
 "Unlock" = "ロック解除";
 "Unlock BitTool Signer. Signing still requires the wallet password." = "BitTool Signer のロックを解除します。署名にはウォレットのパスワードが必要です。";
 "Unlock Metaplex token" = "Metaplex トークンのロックを解除";

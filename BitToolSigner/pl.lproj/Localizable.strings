@@ -833,6 +833,7 @@
 "Known public contract" = "Znany kontrakt publiczny";
 "Known public contract (operator)" = "Znany kontrakt publiczny (operator)";
 "Known public contract (spender)" = "Znany kontrakt publiczny (uprawniony do wydatku)";
+"Known token" = "Znany token";
 "Language" = "Język";
 "Leaf delegate" = "Delegat liścia";
 "Leaf index" = "Indeks liścia";
@@ -1559,6 +1560,7 @@
 "Token IDs in the signed listings may move amounts of this token instead of NFTs." = "Identyfikatory tokenów w podpisanych ofertach mogą przenosić ilości tego tokenu zamiast NFT.";
 "Token account" = "Konto tokena";
 "Token amount (raw units)" = "Liczba tokenów (jednostki surowe)";
+"Token contract" = "Kontrakt tokena";
 "Token delegation authorizes another address to spend these assets." = "Delegacja tokenów upoważnia inny adres do wydania tych aktywów.";
 "Token holder" = "Posiadacz tokena";
 "Token owner" = "Właściciel tokena";
@@ -1645,6 +1647,7 @@
 "Unknown: %@" = "Nieznane: %@";
 "Unlimited" = "Bez limitu";
 "Unlimited permit" = "Nieograniczony Permit";
+"Unlisted token" = "Token spoza listy";
 "Unlock" = "Odblokuj";
 "Unlock BitTool Signer. Signing still requires the wallet password." = "Odblokuj BitTool Signer. Podpis nadal wymaga hasła portfela.";
 "Unlock Metaplex token" = "Odblokuj token Metaplex";

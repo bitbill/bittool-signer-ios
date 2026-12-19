@@ -103,7 +103,7 @@ can check out — and then writes:
   to exist on the release machine;
 - `clean-install.log` and `clean-build.log`: the full output of that rebuild.
 
-For 1.3.1 (build 6), the annotated tag records both SHA-256 digests. From the clean repository root, run
+For 1.3.1 (build 7), the annotated tag records both SHA-256 digests. From the clean repository root, run
 
 ```bash
 git tag -l -n99 1.3.1

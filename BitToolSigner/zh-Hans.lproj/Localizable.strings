@@ -833,6 +833,7 @@
 "Known public contract" = "已知公开合约";
 "Known public contract (operator)" = "已知公开合约（操作者）";
 "Known public contract (spender)" = "已知公开合约（被授权方）";
+"Known token" = "已收录代币";
 "Language" = "语言";
 "Leaf delegate" = "叶子受托地址";
 "Leaf index" = "叶子索引";
@@ -1559,6 +1560,7 @@
 "Token IDs in the signed listings may move amounts of this token instead of NFTs." = "已签名挂单里的 token ID 可能转移的是这个代币的数量，而不是 NFT。";
 "Token account" = "代币账户";
 "Token amount (raw units)" = "代币数量（原始单位）";
+"Token contract" = "代币合约";
 "Token delegation authorizes another address to spend these assets." = "代币委托会授权另一个地址动用这些资产。";
 "Token holder" = "代币持有者";
 "Token owner" = "代币所有者";
@@ -1645,6 +1647,7 @@
 "Unknown: %@" = "无法识别：%@";
 "Unlimited" = "无限额";
 "Unlimited permit" = "无限额 Permit";
+"Unlisted token" = "未收录代币";
 "Unlock" = "解锁";
 "Unlock BitTool Signer. Signing still requires the wallet password." = "解锁 BitTool Signer。签名仍需钱包密码。";
 "Unlock Metaplex token" = "解锁 Metaplex 代币";

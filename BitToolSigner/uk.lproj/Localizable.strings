@@ -833,6 +833,7 @@
 "Known public contract" = "Відомий публічний контракт";
 "Known public contract (operator)" = "Відомий публічний контракт (оператор)";
 "Known public contract (spender)" = "Відомий публічний контракт (отримувач дозволу)";
+"Known token" = "Відомий токен";
 "Language" = "Мова";
 "Leaf delegate" = "Делегат листка";
 "Leaf index" = "Індекс листка";
@@ -1559,6 +1560,7 @@
 "Token IDs in the signed listings may move amounts of this token instead of NFTs." = "ID токенів у підписаних лістингах можуть переміщувати кількості цього токена, а не NFT.";
 "Token account" = "Токен-рахунок";
 "Token amount (raw units)" = "Кількість токенів (сирі одиниці)";
+"Token contract" = "Контракт токена";
 "Token delegation authorizes another address to spend these assets." = "Делегування токена дозволяє іншій адресі витрачати ці активи.";
 "Token holder" = "Тримач токена";
 "Token owner" = "Власник токена";
@@ -1645,6 +1647,7 @@
 "Unknown: %@" = "Невідомо: %@";
 "Unlimited" = "Без обмежень";
 "Unlimited permit" = "Необмежений Permit";
+"Unlisted token" = "Токен поза списком";
 "Unlock" = "Розблокувати";
 "Unlock BitTool Signer. Signing still requires the wallet password." = "Розблокувати BitTool Signer. Для підпису й далі потрібен пароль гаманця.";
 "Unlock Metaplex token" = "Розблокувати токен Metaplex";

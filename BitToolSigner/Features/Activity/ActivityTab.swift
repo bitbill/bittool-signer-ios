@@ -60,7 +60,18 @@ struct ActivityTab: View {
     }
 }
 
+private extension SigningReceipt {
+    // The engine sometimes prefixes the amount with the exact title already
+    // shown on the line above. Keep the signed amount and all other text.
+    var activitySubtitle: String? {
+        guard let summary, !summary.isEmpty else { return nil }
+        let prefix = title + ": "
+        return summary.hasPrefix(prefix) ? String(summary.dropFirst(prefix.count)) : summary
+    }
+}
+
 private struct ActivityRow: View {
+    @State private var asset: ActivityAsset?
     let receipt: SigningReceipt
     @EnvironmentObject private var store: AppStore
 
@@ -70,6 +81,28 @@ private struct ActivityRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: ReviewText.phrase(receipt.title)).font(.subheadline.weight(.semibold)).lineLimit(2)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if let asset {
+                    HStack(spacing: 5) {
+                        if let token = asset.token {
+                            Image(systemName: "info.circle.fill").foregroundStyle(Color.accentColor)
+                                .accessibilityLabel("Known token")
+                            if receipt.activitySubtitle?.contains(token.symbol) == true {
+                                Text("Known token")
+                            } else {
+                                Text(verbatim: token.symbol).fontWeight(.semibold)
+                            }
+                        } else if asset.kind == .token || asset.kind == .mint {
+                            Text("Unlisted token")
+                        } else if let id = asset.tokenID, asset.kind != .ambiguous {
+                            Text(verbatim: "#" + AddressFormatter.short(id, leading: 4, trailing: 4))
+                        } else {
+                            Text(asset.addressLabel)
+                        }
+                        Text(verbatim: AddressFormatter.short(asset.address)).monospaced()
+                            .layoutPriority(1)
+                    }
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Text(receipt.date, format: .dateTime.hour().minute())
@@ -77,13 +110,90 @@ private struct ActivityRow: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+        .task(id: receipt) {
+            // Keep the journal's existing retention limits. Only visible rows
+            // with a stored request need a review, including pre-upgrade records.
+            asset = nil
+            guard receipt.chain != .bitcoin, let json = receipt.requestJSON,
+                  let review = try? await store.review(storedRequest: json, expecting: receipt.requestHash),
+                  !Task.isCancelled, review.chain == receipt.chain else { return }
+            asset = ActivityAsset(review)
+        }
     }
 
     private var subtitle: String {
         var parts: [String] = []
-        if let summary = receipt.summary, !summary.isEmpty { parts.append(summary) }
+        if let summary = receipt.activitySubtitle { parts.append(summary) }
         if let id = receipt.walletID { parts.append(store.walletLabel(for: id)) }
         return parts.joined(separator: " · ")
+    }
+}
+
+private extension ActivityAsset {
+    var tokenIDLabel: LocalizedStringKey {
+        kind == .ambiguous ? "Token ID or raw amount" : "Token ID"
+    }
+
+    var addressLabel: LocalizedStringKey {
+        switch kind {
+        case .token: "Token contract"
+        case .mint, .nftMint: "Mint"
+        case .assetID: "Asset ID"
+        case .nft: "NFT contract"
+        case .multiToken: "ERC-1155 contract"
+        case .ambiguous: "Contract (NFT or token)"
+        }
+    }
+}
+
+private struct ActivityAssetSection: View {
+    let asset: ActivityAsset
+
+    var body: some View {
+        Section {
+            if let token = asset.token {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(verbatim: token.symbol).font(.headline)
+                        Spacer()
+                        Label("Known token", systemImage: "info.circle.fill")
+                            .font(.subheadline).foregroundStyle(Color.accentColor)
+                    }
+                    Text(verbatim: token.name).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("activity.knownToken")
+            } else if asset.kind == .token || asset.kind == .mint {
+                Label("Unlisted token", systemImage: "questionmark.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("activity.unlistedToken")
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(asset.addressLabel).font(.subheadline).foregroundStyle(.secondary)
+                CopyableAddress(address: asset.address, font: .callout)
+            }
+            .accessibilityIdentifier("activity.assetContract")
+            if let items = asset.items {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Items").font(.subheadline).foregroundStyle(.secondary)
+                    Text(verbatim: items).font(.callout.monospaced())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                .accessibilityIdentifier("activity.items")
+            } else if let id = asset.tokenID {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(asset.tokenIDLabel)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Text(verbatim: id).font(.callout.monospaced())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel(ReviewDisplay.spokenTokenID(id))
+                }
+                .accessibilityIdentifier("activity.tokenId")
+            }
+        } header: {
+            Text("Asset")
+        }
     }
 }
 
@@ -123,7 +233,7 @@ struct ActivityDetailView: View {
                 VStack(spacing: 10) {
                     ReceiptLogo(receipt: receipt, size: 56)
                     Text(verbatim: ReviewText.phrase(receipt.title)).font(.title3.weight(.bold)).multilineTextAlignment(.center)
-                    if let summary = receipt.summary, !summary.isEmpty {
+                    if let summary = receipt.activitySubtitle {
                         Text(summary).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     receipt.resultType.map { StatusPill(verbatim: ReviewText.phrase($0), systemImage: "checkmark.seal.fill", color: Palette.success) }
@@ -131,6 +241,9 @@ struct ActivityDetailView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
+            }
+            if let decoded, decoded.chain == receipt.chain, let asset = ActivityAsset(decoded) {
+                ActivityAssetSection(asset: asset)
             }
             Section {
                 LabeledContent("Date", value: receipt.date.formatted(date: .abbreviated, time: .standard))
