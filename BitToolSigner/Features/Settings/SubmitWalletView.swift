@@ -4,7 +4,7 @@ import SwiftUI
 /// opens no mail client, so every part of the message is text to copy.
 struct SubmitWalletView: View {
     private static let address = "support@bittool.com"
-    private static let subject = "Add supported wallet"
+    private static var subject: String { String(localized: "Add supported wallet", bundle: AppText.bundle) }
 
     var body: some View {
         List {

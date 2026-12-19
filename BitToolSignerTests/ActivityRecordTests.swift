@@ -31,6 +31,64 @@ struct ActivityRecordTests {
                          "value": "1", "data": "0x"]]
     }
 
+    // Public SegWit v0 fixtures from engine/test/bitcoin-qr.test.mjs.
+    @Test func aSecondScanCompletesThePSBTBeforeReviewAndReframingDoesNotSignAgain() async throws {
+        let (store, directory) = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let compact = "cHNidP8BAFICAAAAAekP8Koj3Yg9KuehyjwZqkAWg+Oc9XIc9Mif9dK3rUrGAAAAAAD/////AbiCAQAAAAAAFgAUnJD5NOpR+g9lBBdwQ+CQjaaSmYMAAAAAAAEBH6CGAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOIiBgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAA=="
+        let previous = ["ur:bytes/1-2/lpadaocsghcyoychmsmwhddrhdgmaoaeaeaeadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadaeaeaedpcfgrrp","ur:bytes/2-2/lpaoaocsghcyoychmsmwhddraeaezmzmzmzmadnblnadaeaeaeaeaecmaebbrttorftbsrtesglkkpuohyswdmrngoeobaytbevoaeaeaeaecnmkmhhg"]
+        await #expect(throws: SigningEngineError.self) { try await store.importPayload(compact) }
+        #expect(store.review == nil && store.plan == nil)
+        let encoded = try await store.engine.run(operation: "encodeQR", parameters: [
+            "type": "crypto-psbt", "payload": compact, "encoding": "base64", "fragmentLength": 90
+        ])
+        let parts = try #require(encoded["frames"] as? [String])
+        // Cancelling a partial second scan discards both sets of frames.
+        try await store.beginScan()
+        for part in parts { _ = try await store.receive(frame: part) }
+        #expect(store.scanPreviousTxid != nil)
+        _ = try await store.receive(frame: previous[0])
+        await store.endScan()
+        #expect(store.scanPreviousTxid == nil)
+        try await store.beginScan()
+        await #expect(throws: SigningEngineError.self) { _ = try await store.receive(frame: previous[1]) }
+        await store.endScan()
+        #expect(store.review == nil && store.plan == nil && store.receipts.isEmpty)
+
+        let session = ScanSession()
+        session.start(store: store)
+        var completed = false
+        for part in parts { session.receive(part, store: store) { completed = true } }
+        for _ in 0..<300 where session.previousTxid == nil && session.error == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(session.previousTxid == "c64aadb7d2f59fc8f41c72f59ce3831640aa193ccaa1e72a3d88dd23aaf00fe9")
+        #expect(store.review == nil && store.plan == nil && !completed)
+        for part in parts + previous { session.receive(part, store: store) { completed = true } }
+        for _ in 0..<300 where !completed && session.error == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(completed && session.error == nil)
+        session.stop(store: store)
+        let task = try #require(store.pendingTasks.first)
+        try await store.sign(taskID: task.id, password: password, riskAcknowledged: true)
+        let receipt = try #require(store.receipts.first)
+        let json = try #require(receipt.requestJSON)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(object["psbt"] as? String == "cHNidP8BAFICAAAAAekP8Koj3Yg9KuehyjwZqkAWg+Oc9XIc9Mif9dK3rUrGAAAAAAD/////AbiCAQAAAAAAFgAUnJD5NOpR+g9lBBdwQ+CQjaaSmYMAAAAAAAEAUgIAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAAAAAAP////8BoIYBAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gAAAAABAR+ghgEAAAAAABYAFMDOvNbD08qMddxexi6+VTMO+RDiIgYDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAA=")
+        let replay = try await store.review(storedRequest: json, expecting: receipt.requestHash)
+        #expect(replay.requestHash == receipt.requestHash)
+        let original = try #require(receipt.responseFrames)
+        let low = try await store.engine.run(operation: "reframePSBT", parameters: ["frames": original, "fragmentLength": 90])
+        let frames = try #require(low["frames"] as? [String])
+        #expect(frames.count > original.count)
+        let images = await QRRenderer.images(for: frames)
+        #expect(images.count == frames.count)
+        #expect(QRPayloadView(low)?.text == store.signaturePayload?.text)
+        #expect(store.receipts == [receipt])
+        #expect(store.signatureFrames == original && store.signatureText == receipt.responseText)
+    }
+
     @Test func aSignatureKeepsTheRequestItSignedAndTheResponseItProduced() async throws {
         let (store, directory) = try await makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }

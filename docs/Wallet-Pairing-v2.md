@@ -2,8 +2,8 @@
 
 > **This document is complete on its own.** It supersedes [Wallet-Pairing-v1.md](Wallet-Pairing-v1.md),
 > which stays in the repository so an implementer can see exactly what changed and can test that
-> a v1 code is refused. Everything v1 said about the envelope, the accounts, the canonical CBOR
-> and the animated UR transport still holds; v2 adds two fields and one rule.
+> a v1 code is refused. Version 2 introduced the wallet identity signature. Starting with app
+> 1.3.1 the same version also supports an optional `btc-ms` account for a Bitcoin cosigner.
 
 **What is new in v2 (BitTool Signer 1.1.0).** The payload carries a **wallet-identity signature**:
 a signature, by the wallet's BIP44 identity key, of one fixed sentence. It proves that the holder
@@ -30,11 +30,12 @@ Chain-specific QR exports (Connect › Coin Level) are **unchanged**.
 
 Connect › **Wallet Level**, which is where the page opens (Coin Level is the second segment; the
 wallet page also links straight to it). BitTool Signer offers **one** wallet-level form: an
-account **xpub** for each of the four single-sig Bitcoin script types, for EVM and for TRON, and
+account **xpub** for each of the four single-sig Bitcoin script types, a BIP48
+`btc-ms` account, an account xpub each for EVM and TRON, and
 **all three Solana addresses**. It uses the draft's `full` layout (`"mode": "full"` inside the
 payload; the interface shows no Simple/Full choice). The page shows one **animated** QR code, the
-first address of every exported account to verify (four Bitcoin, EVM, TRON and three Solana, each
-row naming which account it is), a note that the code needs BitTool Wallet 1.1.0 or later, the
+first addresses to verify (four Bitcoin, EVM, TRON and three Solana, each
+row naming which account it is), the BTC Multisig account path and xpub, a note that the code needs BitTool Wallet 1.1.0 or later, the
 payload size and master fingerprint, and a collapsed *Payload (JSON)* disclosure with the
 developer view of the exact object. The toolbar copies the QR text. The page lists **BitTool
 Wallet** (BITTOOL PTE. LTD., iOS and Android) as the wallet this format works with.
@@ -95,8 +96,8 @@ again against the wallet's public index before it goes into a payload.
    byte string, then decodes it).
 4. The QR code is a **multi-part UR** (`ur:bytes/<seq>-<count>/<bytewords>`), upper-cased so each
    frame uses alphanumeric mode. The payload is split into 400-byte fragments, with the fragment
-   size capped at half the payload so there are always at least two frames: 1666 bytes and
-   **5 frames of 717 characters** for the test wallet. BitTool Signer refuses payloads above 4096
+   size capped at half the payload so there are always at least two frames: 1869 bytes and
+   **5 frames of 799 characters** for the test wallet. BitTool Signer refuses payloads above 4096
    bytes, which bounds the frame count and the scan time. A reader must collect every frame
    before decoding; single-part `ur:bytes` from other exporters is still accepted.
 
@@ -111,7 +112,7 @@ again against the wallet's public index before it goes into a payload.
 | `masterFingerprint` | text | BIP32 master key fingerprint, 8 lowercase hex digits. Lets a watch wallet put BitTool Signer's fingerprint into PSBT and sign-request derivation data, which BitTool Signer uses to match requests. |
 | `khSig` | text | **(new in v2)** the wallet-identity signature, base64 of 65 bytes |
 | `khEpoch` | uint | **(new in v2)** the epoch the signature is for; `1` today |
-| `accounts` | array | four `btc` entries (one per script type, in the order `p2wpkh`, `p2tr`, `p2sh-p2wpkh`, `p2pkh`), then `evm`, `tron`, `sol` — **read by `chain`/`script`, not by position** |
+| `accounts` | array | four `btc` entries (one per script type, in the order `p2wpkh`, `p2tr`, `p2sh-p2wpkh`, `p2pkh`), then `evm`, `tron`, `sol` and `btc-ms` — **read by `chain`/`script`, not by position** |
 
 ## Accounts
 
@@ -120,9 +121,14 @@ again against the wallet's public index before it goes into a payload.
   (`m/44'/0'/0'`, `1…`). Each carries `accountPath`, `script`, `xpub` (standard BIP32 `xpub`
   version bytes for every type; the `script` field, not the prefix, states the address type) and
   `derive` `{ "receive": "0/*", "change": "1/*" }`. **The `p2pkh` entry is also the identity
-  account**: `0/1000000000` under its xpub is the key that signed `khSig`. The two `m/48'`
-  multisig profiles are **not** included: a multisig wallet needs every cosigner key and a
-  threshold, which the cosigner export (Connect › Coin Level) carries instead.
+  account**: `0/1000000000` under its xpub is the key that signed `khSig`.
+- `btc-ms` carries one BIP48 cosigner account in app 1.3.1. Earlier v2 exports may omit this
+  entry. Reject duplicates. Require `accountPath` `m/48'/0'/0'/2'`, `script` `p2wsh` and
+  `derive` `{ "receive": "0/*", "change": "1/*" }`. Verify the standard mainnet `xpub` encoding,
+  depth 4, child number `2'`, checksum and compressed curve point. No individual cosigner has
+  a shared receive address. See [Bitcoin change verification](Bitcoin-Change.md) for the
+  complete set of cosigners and the threshold used in a transaction. Nested multisig stays
+  available only through Coin Level.
 - `evm`: `accountPath` `m/44'/60'/0'`, `xpub`, `derive` `0/*`.
 - `tron`: `accountPath` `m/44'/195'/0'`, `xpub`, `derive` `0/*`.
 - `sol`: `profile` `bip44-solana` and an `accounts` list with **three** entries, one per preset:
@@ -148,15 +154,17 @@ A decoder must:
    `OwnbitAuth:v2:epoch=<khEpoch>` against it. **Does not verify → refuse the code.** Verifying
    both ways — the recovered key equals the derived key *and* an explicit ECDSA verification with
    low-S — rejects a malleated or re-headered signature.
-6. Ignore unknown fields of any type, and may refuse a payload that is not canonical CBOR
-   (BitTool Signer's reference decoder does).
+6. If a `btc-ms` account is present, validate its fields and compare its xpub with the signer's
+   display before using it. It is outside the signed message. Never substitute a single-signature
+   key for a missing cosigner key.
+7. Ignore unknown fields. The reference decoder rejects non-canonical CBOR.
 
 Local verification is not a formality: it stops a code whose signature belongs to a different
 wallet from being registered as this one. It does not establish that the rest of the code is what
 BitTool Signer exported. Register the signature with the backend (`registerKhV2`, or `khSig` on the
 create/import call) after it has verified locally.
 
-**The receiving wallet must have the person compare the first address of every account** — all four
+**The receiving wallet must have the person compare the nine first addresses** — all four
 Bitcoin script types, EVM, TRON and the three Solana addresses — with the ones BitTool Signer shows
 under the QR, before any of them is used to receive funds. Checking only the Bitcoin addresses is
 not enough: the signature binds the BIP44 legacy account and nothing else.
@@ -168,7 +176,7 @@ follow, and a receiver has to be built around them:
 
 1. **The other accounts are not bound.** Only the BIP44 legacy (`p2pkh`) xpub is tied to the
    signature, because that is the account the identity key derives from. The BIP84, BIP86 and
-   BIP49 xpubs, the EVM and TRON xpubs and the Solana addresses are not covered. Someone who can
+   BIP49 xpubs, the BIP48 cosigner key, the EVM and TRON xpubs and the Solana addresses are not covered. Someone who can
    replace what a person scans can keep the legacy xpub and the signature from a real code and
    swap every other account for their own; the signature still verifies.
 2. **The code is static and copyable.** RFC 6979 makes the signature deterministic, and no
@@ -281,14 +289,21 @@ The full object, with `khSig` as above:
         { "index": 1, "profile": "trust", "path": "m/44'/501'/0'", "address": "GjJyeC1r2RgkuoCWMyPYkCWSGSGLcz266EaAkLA27AhL" },
         { "index": 2, "profile": "legacy", "path": "m/44'/501'", "address": "D2PPQSYFe83nDzk96FqGumVU8JA7J8vj2Rhjc2oXzEi5" }
       ]
+    },
+    {
+      "chain": "btc-ms",
+      "accountPath": "m/48'/0'/0'/2'",
+      "script": "p2wsh",
+      "xpub": "xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf",
+      "derive": { "receive": "0/*", "change": "1/*" }
     }
   ]
 }
 ```
 
-Canonical CBOR: **1666 bytes**, SHA-256
-`cc911414877a3b544b90f6c8ac794c76197015b60c00002d12577608473894ef`; a five-frame multi-part UR of
-717 characters per frame. The exact bytes, the frames and the derived identity are in
+Canonical CBOR: **1869 bytes**, SHA-256
+`2eec70e9896c51a9337aef816985fab71f6a99ff5d8a39f0296c6b74d2bb9dc6`; a five-frame multi-part UR of
+799 characters per frame. The exact bytes, the frames and the derived identity are in
 [`bittool-handoff/fixtures/wallet-pairing-current.json`](bittool-handoff/fixtures/wallet-pairing-current.json);
 a v1 payload to test refusal against is in
 [`bittool-handoff/fixtures/wallet-pairing-v1-rejected.json`](bittool-handoff/fixtures/wallet-pairing-v1-rejected.json).
@@ -296,8 +311,8 @@ a v1 payload to test refusal against is in
 The vector above is produced by `createWalletPairing` in `engine/protocols.js` and checked in
 `engine/test/wallet-pairing.test.mjs` and `engine/test/kh2.test.mjs` (every xpub against
 independent BIP32 derivation, each Solana address against an independent SLIP-0010
-implementation, exactly six xpubs and three Solana addresses, the absence of the `m/48'` multisig
-profiles, an animated frame sequence, canonical re-encoding, unknown-field tolerance, refusal of
+implementation, seven account xpubs including the BIP48 cosigner, three Solana addresses,
+compatibility with earlier v2 codes, an animated frame sequence, canonical re-encoding, unknown-field tolerance, refusal of
 other versions — v1 included — protocols, modes and non-canonical encodings, the published
 identity vectors byte for byte, refusal of a missing, malformed, wrong-epoch, malleated or
 other-wallet signature, and the fact that no text other than the fixed sentence can be signed).

@@ -7,8 +7,8 @@
 > inside `crypto-account` / `crypto-multi-accounts` is `BitTool Signer`. Everything else in this
 > document is unchanged; the fixtures in this package are regenerated with the new names.
 
-> **Fixtures regenerated, 18 October 2026.** The wallet-level payload now carries **seven
-> accounts** and **three Solana addresses** across **four animated frames** — see "Things to
+> **Fixtures regenerated, 19 December 2026.** The v2 wallet-level payload carries **eight accounts**, including
+> a `btc-ms` cosigner and a Solana account with **three addresses** across **five animated frames** in the test vector — see "Things to
 > watch" below. An implementation built against the older three-xpub, single-Solana vectors will
 > not interoperate.
 
@@ -40,8 +40,12 @@ This opening instruction can be used:
 
 ## Things to watch
 
-The current wallet QR is protocol version 1. It exports **four Bitcoin account xpubs**
-(`p2wpkh`, `p2tr`, `p2sh-p2wpkh`, `p2pkh`), an **EVM** account xpub, a **TRON** account xpub, and
+App 1.3.1 adds a `btc-ms` entry to `accounts` for Bitcoin multisig. Its [v2 pairing specification](../Wallet-Pairing-v2.md)
+and [Bitcoin signing instructions](../Bitcoin-Change.md) supersede older examples in the dated prompt.
+Compare the full BIP48 key separately. The BIP44 identity signature does not bind that key.
+
+The current wallet QR is protocol version 2. It exports **four Bitcoin single-sig account xpubs**
+(`p2wpkh`, `p2tr`, `p2sh-p2wpkh`, `p2pkh`), a BIP48 cosigner xpub, an **EVM** account xpub, a **TRON** account xpub, and
 **three Solana addresses** (standard, trust, legacy). Ed25519 derivation is hardened, so a
 watch-only wallet cannot derive one Solana address from another — all three have to be sent.
 **Read each entry by its `chain` and `script` or `profile` field, never by array index.**

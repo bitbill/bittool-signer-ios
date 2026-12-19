@@ -52,7 +52,7 @@ struct LegalDocumentView: View {
             .readableWidth()
         }
         .background(Palette.background)
-        .navigationTitle(document.title)
+        .navigationTitle(LocalizedStringKey(document.title))
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("legal." + document.rawValue)
         .task(id: document) { blocks = Self.blocks(of: document) }
@@ -74,7 +74,7 @@ struct LegalDocumentView: View {
     static func blocks(of document: LegalDocument) -> [Block] {
         guard let url = Bundle.main.url(forResource: document.resource, withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
-            return [Block(id: 0, kind: .paragraph, text: "This document is missing from the app bundle.")]
+            return [Block(id: 0, kind: .paragraph, text: String(localized: "This document is missing from the app bundle.", bundle: AppText.bundle))]
         }
         return blocks(of: text, title: document.title)
     }

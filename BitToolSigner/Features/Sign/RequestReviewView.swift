@@ -14,15 +14,7 @@ struct RequestReviewView: View {
         if let review = store.review {
             ScrollView {
                 VStack(spacing: 16) {
-                    ReviewSummaryCard(review: review)
-                    // The summary already shows the notice when the authorized
-                    // address is the one in its counterparty box; a token
-                    // transfer authorizes the token contract instead, which is
-                    // a different address and gets its own card.
-                    if let contract = review.contract, !ReviewSummaryCard.showsNotice(for: review) {
-                        ContractNotice(contract: contract)
-                    }
-                    if !review.warnings.isEmpty { warnings(review) }
+                    ReviewOverview(review: review)
                     signingWallets(review)
                     ReviewDetailsCard(fields: review.fields)
                     VStack(alignment: .leading, spacing: 4) {
@@ -67,21 +59,6 @@ struct RequestReviewView: View {
     }
 
     // MARK: Sections
-
-    private func warnings(_ review: TransactionReview) -> some View {
-        VStack(spacing: 10) {
-            ForEach(Array(review.warnings.enumerated()), id: \.offset) { _, warning in
-                // Severity is read from the engine's English, never from the
-                // translation: "HIGH RISK" is a marker in the source text.
-                Callout(verbatim: ReviewText.sentence(warning), tone: isSevere(warning) ? .danger : .warning)
-            }
-        }
-    }
-
-    private func isSevere(_ warning: String) -> Bool {
-        let upper = warning.uppercased()
-        return upper.hasPrefix("HIGH RISK") || upper.hasPrefix("UNLIMITED") || upper.hasPrefix("HIGH FEE")
-    }
 
     @ViewBuilder private func signingWallets(_ review: TransactionReview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -168,7 +145,7 @@ struct RequestReviewView: View {
                     Text(review.decodeStatus == .fullyDecoded ? "I understand the risks of this request" : "I understand this request can’t be fully verified")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text(review.decodeStatus == .fullyDecoded ? "Read every warning above before signing." : "Some effects couldn’t be decoded on this device.")
+                    Text(review.decodeStatus == .fullyDecoded ? "Review each action and any warnings before signing." : "Some effects couldn’t be decoded on this device.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -311,13 +288,16 @@ struct ReviewSummaryCard: View {
                         .accessibilityIdentifier("review.headline")
                 }
             }
+            if let display = review.display, !display.intents.isEmpty {
+                intentBox(display)
+            }
             if let display = review.display, display.showsAssetBox {
                 assetBox(display)
             }
             if let sections = review.display?.flowSections, !sections.isEmpty {
                 flowBox(sections)
             }
-            if let counterparty {
+            if let counterparty, Self.showsNotice(for: review) || !alreadyShown(counterparty) {
                 VStack(spacing: 6) {
                     Text(verbatim: ReviewText.phrase(counterparty.label)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     AddressText(address: counterparty.value, font: .callout)
@@ -337,14 +317,11 @@ struct ReviewSummaryCard: View {
                     .foregroundStyle(Palette.success)
             }
             if let fee = review.display?.fee {
-                // An energy budget is not a ceiling on the whole fee, so it is
-                // never captioned as one.
-                let shown = ReviewText.shortDecimal(fee)
-                Text(review.display?.feeKind == "energyBudget"
-                     ? "Energy budget up to \(shown) · total fee not known offline"
-                     : "Network fee up to \(shown)")
+                feeCaption(ReviewText.shortDecimal(fee))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if review.riskLevel == .high {
                 StatusPill(text: "High risk", systemImage: "exclamationmark.shield.fill", color: Palette.danger)
@@ -354,6 +331,76 @@ struct ReviewSummaryCard: View {
         .frame(maxWidth: .infinity)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .contain)
+    }
+
+    private func feeCaption(_ shown: String) -> Text {
+        if review.display?.feeKind == "energyBudget" {
+            return Text("Energy budget up to \(shown) · total fee not known offline")
+        }
+        if review.warnings.contains(ReviewWarningGroups.additionalL1Fees) {
+            return Text("Gas up to \(shown) · L1 fees extra")
+        }
+        return Text("Network fee up to \(shown)")
+    }
+
+    private func alreadyShown(_ party: (label: String, value: String)) -> Bool {
+        review.display?.intents.contains { intent in
+            intent.rows.contains { $0.label == party.label && $0.value == party.value }
+        } == true
+    }
+
+    private func intentBox(_ display: ReviewDisplay) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let attached = display.attached {
+                intentRow(attached)
+                Divider()
+            }
+            ForEach(display.intents.indices, id: \.self) { index in
+                let intent = display.intents[index]
+                if index > 0 { Divider() }
+                if display.intents.count > 1 || display.action != intent.action {
+                    Text(verbatim: "\(index + 1). " + ReviewText.phrase(intent.action))
+                        .font(.headline)
+                }
+                if intent.conditional == true {
+                    Label(ReviewText.phrase("Conditional"), systemImage: "arrow.triangle.branch")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+                ForEach(intent.rows.indices, id: \.self) { i in
+                    intentRow(intent.rows[i])
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityIdentifier("review.intents")
+    }
+
+    private func intentRow(_ row: ReviewIntentRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: ReviewText.label(row.label))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if row.symbol == nil && AddressFormatter.looksLikeAddress(row.value) {
+                AddressText(address: row.value, font: .callout)
+                    .environment(\.layoutDirection, .leftToRight)
+            } else {
+                Text(verbatim: row.shownValue)
+                    .font(row.symbol == nil ? .callout : .title3.weight(.semibold))
+                    .monospacedDigit()
+                    .textSelection(.enabled)
+            }
+            if let asset = row.asset {
+                AddressText(address: asset, font: .caption)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
     }
 
     /// Which asset the request moves: the contract, then the full token ID
@@ -549,11 +596,8 @@ private extension ReviewContract.Role {
     }
 }
 
-/// What the bundled known-contract library says about the address a request
-/// authorizes. A listing identifies a deployment; it never endorses a request,
-/// so a hit is amber, never green. An address that is not listed is stated as
-/// not listed, which is ordinary for a new or private deployment, and is only
-/// coloured as a risk where it is one: a spender or operator being authorized.
+/// A directory match identifies a deployment. The information icon makes
+/// no claim about the safety of a request or the permissions it grants.
 struct ContractNotice: View {
     let contract: ReviewContract
     /// Inside the summary's counterparty box the address is already on screen,
@@ -570,17 +614,15 @@ struct ContractNotice: View {
 
     private var color: Color {
         switch kind {
-        case .known: Palette.warning
-        case .token: .accentColor
-        case .unlistedSpender: Palette.danger
+        case .known, .token: .accentColor
+        case .unlistedSpender: Palette.warning
         case .unlisted: .secondary
         }
     }
 
     private var symbol: String {
         switch kind {
-        case .known: "checkmark.seal.fill"
-        case .token: "info.circle.fill"
+        case .known, .token: "info.circle.fill"
         case .unlistedSpender: "exclamationmark.triangle.fill"
         case .unlisted: "questionmark.circle.fill"
         }
@@ -612,12 +654,13 @@ struct ContractNotice: View {
     private var line: some View {
         VStack(spacing: 2) {
             Label {
-                Text(title)
+                Text(title).foregroundStyle(kind == .unlistedSpender ? color : .primary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: symbol)
+                Image(systemName: symbol).foregroundStyle(color)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(color)
             if let detail {
                 Text(verbatim: detail)
                     .font(.caption).foregroundStyle(.secondary)
@@ -647,6 +690,7 @@ struct ContractNotice: View {
                     Text(contract.role.addressCaption)
                         .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     AddressText(address: contract.address, font: .footnote)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
                 if contract.everyChain { everyChainNote }
             }
@@ -654,7 +698,8 @@ struct ContractNotice: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(kind == .unlistedSpender ? Palette.warning.opacity(0.12) : Palette.card,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("review.contractNotice")
     }
@@ -829,6 +874,7 @@ private struct TaskCard: View {
 // MARK: - Authorization
 
 struct AuthorizeSheet: View {
+    @State private var signRequested = false
     let task: SigningTask
     let riskAcknowledged: Bool
     var onSigned: () -> Void = {}
@@ -850,7 +896,7 @@ struct AuthorizeSheet: View {
                     PasswordField(.walletPassword, text: $password)
                         .focused($focused)
                         .submitLabel(.done)
-                        .onSubmit(sign)
+                        .onSubmit { if !password.isEmpty && !busy { signRequested = true } }
                     if let error {
                         Callout(verbatim: error, tone: .danger)
                     } else {
@@ -864,7 +910,7 @@ struct AuthorizeSheet: View {
             .scrollBounceBehavior(.basedOnSize)
             .background(Palette.background)
             .bottomActionBar {
-                Button(action: sign) { ActionLabel("Sign", systemImage: "signature", busy: busy) }
+                Button { signRequested = true } label: { ActionLabel("Sign", systemImage: "signature", busy: busy) }
                     .prominentAction()
                     .disabled(password.isEmpty || busy)
                     .accessibilityIdentifier("authorize.sign")
@@ -875,6 +921,8 @@ struct AuthorizeSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancel() }.disabled(busy) }
             }
         }
+        .networkBanner()
+        .confirmNetworkRisk(requested: $signRequested) { _ in sign() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)

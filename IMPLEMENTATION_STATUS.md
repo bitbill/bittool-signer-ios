@@ -1,7 +1,7 @@
-# BitTool Signer implementation status · Revision 19 (1 December 2026)
+# BitTool Signer implementation status · Revision 21 (19 December 2026)
 
 This log records what was changed in each round, what was tested, and — just as importantly —
-what has **not** been verified. Newest revisions first. Version **1.3.0 (1)**, iOS 17 minimum,
+what has **not** been verified. Newest revisions first. Version **1.3.1 (6)**, iOS 17 minimum,
 with Liquid Glass on iOS 26 and native fallbacks on iOS 17 and 18. Version 1.0.0 (1) was uploaded
 to App Store Connect from tag `v1.0.0`; 1.1.0 (2) is tag `v1.1.0` (Revisions 12–17); Revisions 18
 and 19 are on top of it. 1.2.0 (3), Revision 18, was never released; 1.3.0 carries it.
@@ -13,6 +13,88 @@ request: Bitcoin now exports an Account XPUB by default, the leaf-public-key mod
 export any address index, and Ownbit and its display rules were removed. That specification was a
 pre-implementation work order whose decisions this log supersedes in places, so it is no longer
 published here; it remains in the Git history from the initial commit.
+
+## Revision 21 (19 December 2026) · Clear Signing and review priorities · 1.3.1 (6)
+
+[Clear Signing](docs/Clear-Signing.md) shows amounts, limits, recipients and permissions for
+supported actions on Ethereum, Base, Arbitrum One, BNB Smart Chain, TRON and Solana.
+Signing and Activity share one warning layout. Critical risks and material warnings stay
+visible. Known contracts use an information icon. Only listed background explanations
+can collapse, and new messages stay visible by default. The presentation keeps the
+engine's risk decision and the user's confirmation requirements intact.
+
+### Build 6 checks
+
+- A fresh install with npm 10.8.2, Node.js 24.24.0 and install scripts disabled
+  reproduced the committed 1,233,670-byte engine. All 310 engine tests and nine
+  public wallet handoff round trips passed.
+- Xcode 27.3 built an unsigned arm64 Release app for iOS. Its engine matched
+  [the bundle manifest](engine/bundle-manifest.json) byte for byte. All 80 synthetic
+  review results matched. The contract registry and 20 translated catalogues
+  matched their source files, with 1,817 interface keys per catalogue.
+- The simulator passed 228 Swift Testing cases, three XCTest cases and three selected
+  UI flows covering approval warnings, TRON notes, and password signing with history.
+  Other UI flows and physical-device tests were outside this run. Two Swift compiler
+  warnings remain in WalletSetupFlow and QRScannerView.
+
+The [verification guide](docs/Reproducible-Build.md) covers tag `1.3.1`. The build
+checks establish engine reproducibility. Security review remains open.
+
+## Revision 20 (18 December 2026) · Dice, network warnings and Bitcoin QR signing · 1.3.1 (2)
+
+The [1.3.1 notes](docs/Release-Notes-1.3.1.md) cover issues #3, #5, #6 and #7.
+[Physical dice](docs/Dice.md) are an optional source of BIP39 entropy. The normal
+system generator is the recommended option. Physical Dice (Advanced) keeps the keypad
+fixed and requires confirmation of obvious input patterns. Undoing an entry revokes
+that confirmation. In build 3, suspension hides rolls, preserves their order in memory,
+revokes confirmation and clears verification answers and wallet passwords. A generated
+phrase and the current step remain in memory. The visibility controls for dice, passphrases
+and wallet passwords use a slashed eye when hidden and an open eye when visible. Learn More
+explains the source of randomness and the handling requirements for each method.
+The six-second SwiftUI guide illustrates one tap for
+each throw. Its animation has no access to the roll buffer. View Demo conceals
+the digits and reopens the guide without discarding the count.
+[Local path monitoring](docs/Security.md#local-network-warning) uses NWPathMonitor.
+The app warns before generation, import and signing, with a fresh network check
+on save. The Privacy Policy (1.2), Terms of Use (1.3), Settings and build guide
+now describe this use of Network.framework. The app sends no network probes.
+
+Wallet-level pairing v2 adds the eighth account, `btc-ms`, with a BIP48 cosigner
+xpub outside the signed identity. The BTC Multisig row displays its path and key.
+[Bitcoin change verification](docs/Bitcoin-Change.md) supports ordered and sorted
+native P2WSH groups. All funding scripts must match one policy. Personal and
+policy-backed change checks cover both branches up to index 99 without hints.
+The iOS simulator also reproduced the signed PSBT hash in the public vector.
+Six independent Ownbit v10 receive/change vectors matched the ordered policy.
+
+For a single SegWit v0 input the camera can collect the missing parent in a second scan.
+The completed PSBT must pass the existing checks before a signing plan is available.
+The signature screen and Activity can display the same signed PSBT in smaller frames
+and adjust playback speed. The 20 translated catalogues each contain 1,775 entries.
+Both recovery screenshot alerts use the selected language for the title, message
+and button. The Chinese alert is tested in an English simulator environment.
+
+- Node engine suite passed 288 tests. The new coverage includes PSBT v0/v2, parent
+  identity and witness data, incorrect amounts and scripts, metadata retention, mixed
+  frames, cancellation, and byte comparisons after changing density.
+- On iPhone 18 Pro simulator (iOS 27.3), 219 Swift Testing tests and 3 XCTest tests
+  passed, including SeedSigner entropy, both bundled BIP39 vectors, pattern
+  thresholds, matching each demo tap to the top face of a stationary die,
+  confirmation invalidation after edits and a real system path
+  callback after stopping and restarting the monitor.
+- Ten selected UI cases passed across runs. They cover default creation, dice
+  entry and suspension at both backup and verification, the guide and help sheets in Simplified Chinese and English,
+  offline and online import, online signing, Settings, Bitcoin result and Activity
+  QR controls, the BIP48 pairing display, and the network banner on the iPhone Duo simulator. With the phone
+  folded, the banner spans the side inset and sits above the navigation controls.
+  The same sheet was checked again after unfolding. Online and offline states are injected
+  only in simulator UI fixtures. The Bitcoin UI case was rerun successfully after
+  a simulator event timeout. The full UI suite was not run.
+- The unsigned Release simulator build succeeded. Its bundled engine matches
+  [the manifest](engine/bundle-manifest.json). The binary links Network.framework
+  and contains no simulator network fixture flag. Physical Wi-Fi, cellular and
+  wired transitions, device traffic capture, the iOS wireless-data prompt and a
+  physical camera round trip with Sparrow have not been tested.
 
 ## Revision 19 (1 December 2026): SLIP-39 import, and the passphrase field kept from iOS's password generator — 1.3.0 (1)
 
@@ -966,11 +1048,10 @@ risk.
 
 **4. How the review page shows it.** When the address is already in the summary card's counterparty box
 (authorization-type requests), the notice sits on the line below it; when they differ — a token transfer
-authorizes the token contract, not the recipient — it gets its own card. Four states: listed is amber
-with a seal icon (**not green** — putting a green tick beside an address that is being granted an
-unlimited allowance would claim more than the list can support), an unlisted spender or operator is red,
-an unlisted ordinary contract is a grey question mark, and one the token registry recognizes uses the
-accent colour.
+identifies the token contract separately from the recipient — it gets its own card. Listed contracts
+and registry tokens use a green information icon on a neutral background. An unlisted spender or
+operator gets an amber warning and an unlisted ordinary contract a grey question mark. Signing and
+Activity share the same [warning priorities](docs/Clear-Signing.md#review-warning-priorities).
 
 **5. Settings merged into Networks, Tokens & Contracts.** The former "Networks & Tokens" expanded to
 browse tokens and known contracts together. Each network page uses a segmented control to switch

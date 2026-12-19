@@ -7,6 +7,15 @@ import Testing
 /// a phrase with no entry still appears, and a shortened fee is never smaller
 /// than the one the request actually allows.
 struct ReviewTextTests {
+    @Test func verifiedChangeKeepsThePolicyAndPathVisible() {
+        for path in ["m/84'/0'/0'/0/99", "P2WSH · multi(2/3) · m/48'/0'/0'/2'/1/100000"] {
+            let display = ReviewText.detailValue(label: "Output 2 ownership", value: path) {
+                $0 == "Change returns to your wallet" ? "找零回到你的钱包" : nil
+            }
+            #expect(display == "找零回到你的钱包\n" + path)
+        }
+    }
+
     @Test func anUntranslatedPhraseFallsBackToTheEngineWording() {
         // Nothing in any table translates this, so the review still says it.
         #expect(ReviewText.phrase("Dilithium Vault Rebalance") == "Dilithium Vault Rebalance")

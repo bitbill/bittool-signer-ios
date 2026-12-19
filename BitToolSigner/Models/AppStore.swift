@@ -162,19 +162,29 @@ final class AppStore: ObservableObject {
     /// password. False for a wallet created before version 1.1.0, which has to
     /// sign its identity once before the v2 pairing code can be built.
     func hasWalletIdentity(_ id: UUID) -> Bool { walletIdentities[id] != nil }
-    func walletLabel(for id: UUID) -> String { wallets.first { $0.id == id }?.name ?? "Wallet" }
+    func walletLabel(for id: UUID) -> String { wallets.first { $0.id == id }?.name ?? String(localized: "Wallet", bundle: AppText.bundle) }
     /// Stable seed for the wallet's identity color; never used for signing decisions.
     func avatarIdentity(for id: UUID) -> String { publicWallets[id]?.walletKeyId ?? id.uuidString }
     func wallet(_ id: UUID) -> VaultMetadata? { wallets.first { $0.id == id } }
     /// The wallet's BIP32 master fingerprint as people see it (and as pairing QR
     /// codes export it). Display only: signing never relies on it.
     func fingerprint(for id: UUID) -> String {
-        publicWallets[id]?.masterFingerprint.uppercased() ?? "Setup required"
+        publicWallets[id]?.masterFingerprint.uppercased() ?? String(localized: "Setup required", bundle: AppText.bundle)
     }
-    func generateMnemonic(wordCount: Int) async throws -> String {
+    enum MnemonicSource {
+        case system(wordCount: Int)
+        case dice(DiceRolls)
+    }
+
+    func generateMnemonic(from source: MnemonicSource) async throws -> String {
         let epoch = securityEpoch, sensitive = sensitiveEpoch
         try Task.checkCancellation()
-        let result = try await engine.run(operation: "mnemonic", parameters: ["entropy": SecureRandom.entropyHex(wordCount: wordCount)])
+        let entropy: String
+        switch source {
+        case .system(let wordCount): entropy = try SecureRandom.entropyHex(wordCount: wordCount)
+        case .dice(let rolls): entropy = try rolls.entropyHex()
+        }
+        let result = try await engine.run(operation: "mnemonic", parameters: ["entropy": entropy])
         try requireSession(epoch)
         guard sensitive == sensitiveEpoch else { throw CancellationError() }
         guard let words = result["mnemonic"] as? String ?? result["value"] as? String else { throw AppIssue.message(String(localized: "Unable to generate recovery phrase.", bundle: AppText.bundle)) }
@@ -191,7 +201,8 @@ final class AppStore: ObservableObject {
     }
 
     @discardableResult
-    func createWallet(name: String, mnemonic: String, passphrase: String, password: String) async throws -> VaultMetadata {
+    func createWallet(name: String, mnemonic: String, passphrase: String, password: String,
+                      generation: WalletBackupFacts.Generation? = nil) async throws -> VaultMetadata {
         guard !creatingWallet else { throw AppIssue.message(String(localized: "A wallet is already being saved.", bundle: AppText.bundle)) }
         creatingWallet = true; defer { creatingWallet = false }
         let epoch = securityEpoch
@@ -216,7 +227,8 @@ final class AppStore: ObservableObject {
         let id = UUID()
         guard let key = try await vault.publicDataKey(createIfMissing: true) else { throw VaultError.deviceKeyUnavailable }
         try await publicRepository.save(index, walletID: id, displayName: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        identity: identity, backup: WalletBackupFacts(mnemonic: mnemonic, passphrase: passphrase),
+                                        identity: identity, backup: WalletBackupFacts(mnemonic: mnemonic, passphrase: passphrase,
+                                                                                    generation: generation),
                                         key: key)
         let metadata: VaultMetadata
         do {
@@ -243,8 +255,9 @@ final class AppStore: ObservableObject {
         // Password authorization may repair an inconsistent public cache. The
         // encrypted wallet, never the old cache, is the identity authority.
         guard let key = try await vault.publicDataKey(createIfMissing: true) else { throw VaultError.deviceKeyUnavailable }
+        let previous = publicWallets[walletID]?.walletKeyId == index.walletKeyId ? walletBackups[walletID] : nil
         try await publicRepository.save(index, walletID: walletID, displayName: walletLabel(for: walletID),
-                                        identity: identity, backup: backup, key: key)
+                                        identity: identity, backup: backup.preservingGeneration(from: previous), key: key)
         await reload()
         // Existing duplicate encrypted records are preserved and reported; the
         // resolver rejects an ambiguous identity instead of deleting user data.
@@ -310,6 +323,7 @@ final class AppStore: ObservableObject {
     /// reload, so a signing session in progress is not disturbed; a failed write
     /// leaves things as they were and is tried again next time.
     private func recordBackup(_ backup: WalletBackupFacts, walletID: UUID) async {
+        let backup = backup.preservingGeneration(from: walletBackups[walletID])
         guard walletBackups[walletID] != backup, publicWallets[walletID] != nil,
               let key = try? await vault.publicDataKey(createIfMissing: false) else { return }
         do {
@@ -404,18 +418,20 @@ final class AppStore: ObservableObject {
 
     private var scanFrames: [String] = []
     private var incrementalScan = false
+    /// A camera-only second step. No partial PSBT reaches review or the vault.
+    private(set) var scanPreviousTxid: String?
 
     /// Starts assembling one QR request. Real engines keep the parts in a
     /// dedicated context; other engines fall back to batch decoding.
     func beginScan() async throws {
-        scanFrames = []
+        scanFrames = []; scanPreviousTxid = nil
         if let incremental = engine as? IncrementalQREngine {
             try await incremental.beginScanSession(); incrementalScan = true
         } else { incrementalScan = false }
     }
 
     func endScan() async {
-        scanFrames = []
+        scanFrames = []; scanPreviousTxid = nil
         if incrementalScan, let incremental = engine as? IncrementalQREngine { await incremental.endScanSession() }
         incrementalScan = false
     }
@@ -430,6 +446,7 @@ final class AppStore: ObservableObject {
         let epoch = securityEpoch, incoming = requestEpoch
         let decoded = try await incremental.scan(frame: frame)
         try requireSession(epoch, requestID: incoming)
+        scanPreviousTxid = decoded["previousTxid"] as? String
         if decoded["complete"] as? Bool == true, let request = decoded["request"] as? [String: Any] { try await prepare(request) }
         return decoded["progress"] as? Double ?? (review == nil ? 0 : 1)
     }
@@ -634,7 +651,7 @@ final class AppStore: ObservableObject {
         catch { await reload(); throw error }
         suspend()
         do { try await publicRepository.remove(walletID: walletID) }
-        catch { self.error = "The encrypted wallet was deleted, but its public cache could not be removed." }
+        catch { self.error = String(localized: "The encrypted wallet was deleted, but its public cache could not be removed.", bundle: AppText.bundle) }
         clearRequest(); navigationResetEpoch = UUID()
         await reload()
     }
@@ -645,7 +662,7 @@ final class AppStore: ObservableObject {
     private func loadReceipts() {
         receipts = []
         do { receipts = try readReceipts() }
-        catch { self.error = "The local activity record could not be read." }
+        catch { self.error = String(localized: "The local activity record could not be read.", bundle: AppText.bundle) }
     }
     private func readReceipts() throws -> [SigningReceipt] {
         guard FileManager.default.fileExists(atPath: receiptURL.path) else { return [] }
@@ -707,5 +724,5 @@ final class AppStore: ObservableObject {
         var file = receiptURL; try file.setResourceValues(values)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
-    private func reportReceiptWriteFailure() { error = "The local activity record could not be saved. Any completed signature remains available." }
+    private func reportReceiptWriteFailure() { error = String(localized: "The local activity record could not be saved. Any completed signature remains available.", bundle: AppText.bundle) }
 }

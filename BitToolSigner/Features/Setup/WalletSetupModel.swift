@@ -3,15 +3,27 @@ import Combine
 
 /// In-memory draft for one create/import flow. Secrets live only here, only
 /// until the flow closes. Backgrounding clears passwords and backup answers;
-/// the phrase draft itself is kept so the person can continue.
+/// dice entry and generated phrases survive only in this in-memory session.
 @MainActor
 final class WalletSetupModel: ObservableObject {
-    enum Step: Hashable { case backup, verify, password, done }
+    enum Step: Hashable { case dice, backup, verify, password, done }
 
     let intent: SetupIntent
-    @Published var path: [Step] = []
+    @Published var path: [Step] = [] {
+        didSet {
+            // A sheet, screen lock or background transition can hide the view
+            // without ending entry. Only discard the buffer on a real exit.
+            if oldValue.contains(.dice), !path.contains(.dice) {
+                rolls?.clear()
+                rolls = nil
+            }
+        }
+    }
     @Published var name: String
     @Published var wordCount = 24
+    private(set) var rolls: DiceRolls?
+    private var generation: WalletBackupFacts.Generation?
+    var networkApproval: UUID?
     @Published var usePassphrase = false
     @Published var passphrase = ""
     @Published var passphraseConfirmation = ""
@@ -48,7 +60,7 @@ final class WalletSetupModel: ObservableObject {
 
     var words: [String] { mnemonic.split(separator: " ").map(String.init) }
     var hasDraftSecrets: Bool {
-        created == nil && (!mnemonic.isEmpty || !phraseInput.isEmpty || !passphrase.isEmpty || !password.isEmpty)
+        created == nil && ((rolls?.count ?? 0) > 0 || !mnemonic.isEmpty || !phraseInput.isEmpty || !passphrase.isEmpty || !password.isEmpty)
     }
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var passwordValid: Bool { PasswordPolicy.evaluate(password).isValid && password == confirmation }
@@ -56,14 +68,28 @@ final class WalletSetupModel: ObservableObject {
 
     // MARK: Steps
 
-    func startCreate(store: AppStore) {
+    func beginDice() {
+        guard !busy, !path.contains(.dice), validateOptions(), let length = DiceRolls.Length(rawValue: wordCount) else { return }
+        rolls = DiceRolls(length: length)
+        path = [.dice]
+    }
+
+    func startCreate(store: AppStore, dice: DiceRolls? = nil) {
         guard validateOptions() else { return }
+        if let dice {
+            guard dice === rolls, dice.canGenerate, dice.length.rawValue == wordCount else { return }
+        }
         perform(store: store) { [self] token in
-            if mnemonic.isEmpty || words.count != wordCount {
-                let generated = try await store.generateMnemonic(wordCount: wordCount)
+            if dice != nil || generation != .system || mnemonic.isEmpty || words.count != wordCount {
+                let source = dice.map(AppStore.MnemonicSource.dice) ?? .system(wordCount: wordCount)
+                let generated = try await store.generateMnemonic(from: source)
                 guard operation == token else { return }
+                if let dice {
+                    guard dice.canGenerate, path == [.dice] else { return }
+                }
+                generation = dice == nil ? .system : .dice
                 mnemonic = generated
-                hasRevealedBackup = false; verification = nil
+                hasRevealedBackup = false; verification = nil; duplicateOf = nil
             }
             path = [.backup]
         }
@@ -71,6 +97,7 @@ final class WalletSetupModel: ObservableObject {
 
     func startImport(store: AppStore) {
         guard validateOptions() else { return }
+        generation = nil
         if importFormat == .slip39 { startSLIP39Import(); return }
         // A SLIP-39 share typed under BIP39 would only be "unknown words": say what it is.
         if SLIP39.isSingleShare(phraseInput) {
@@ -126,6 +153,7 @@ final class WalletSetupModel: ObservableObject {
     }
 
     func acceptImport(_ reading: BIP39Mnemonic.Canonical) {
+        generation = nil
         languageChoices = []
         mnemonic = reading.phrase
         importedLanguage = reading.language
@@ -214,11 +242,13 @@ final class WalletSetupModel: ObservableObject {
     func createWallet(store: AppStore) {
         guard passwordValid, !mnemonic.isEmpty else { return }
         let name = trimmedName, mnemonic = mnemonic, password = password
+        let source = intent == .create ? generation : nil
         let passphrase = usePassphrase ? passphrase : ""
         perform(store: store) { [self] _ in
             // A committed wallet is the success boundary, even if the app was
             // backgrounded while saving: never invite a duplicate import.
-            let wallet = try await store.createWallet(name: name, mnemonic: mnemonic, passphrase: passphrase, password: password)
+            let wallet = try await store.createWallet(name: name, mnemonic: mnemonic, passphrase: passphrase, password: password,
+                                                      generation: source)
             created = wallet
             clearSecrets()
             path.append(.done)
@@ -229,12 +259,17 @@ final class WalletSetupModel: ObservableObject {
 
     func suspend() {
         operation = UUID(); busy = false
+        networkApproval = nil
+        rolls?.revokeConfirmation()
         password = ""; confirmation = ""; error = nil
         verification?.resetPlacements()
     }
 
     func clearSecrets() {
         operation = UUID(); busy = false
+        networkApproval = nil
+        rolls?.clear()
+        generation = nil
         mnemonic = ""; importedLanguage = nil; languageChoices = []; scannedPhrase = nil; phraseInput = ""; passphrase = ""; passphraseConfirmation = ""
         password = ""; confirmation = ""; verification = nil
         hasRevealedBackup = false

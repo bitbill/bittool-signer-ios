@@ -4,21 +4,28 @@ struct AccountProfile: Identifiable, Hashable {
     let id: String
     let title: String
     let detail: String
-    static let bitcoinSingle = [
-        Self(id: "native", title: "Native SegWit", detail: "BIP84 · bc1q…"),
-        Self(id: "taproot", title: "Taproot", detail: "BIP86 · bc1p…"),
-        Self(id: "nested", title: "Nested SegWit", detail: "BIP49 · 3…"),
-        Self(id: "legacy", title: "Legacy", detail: "BIP44 · 1…"),
-    ]
-    static let bitcoinMulti = [
-        Self(id: "multisig-native", title: "Native SegWit", detail: "BIP48 · P2WSH"),
-        Self(id: "multisig-nested", title: "Nested SegWit", detail: "BIP48 · P2SH-P2WSH"),
-    ]
-    static let solana = [
-        Self(id: "standard", title: "Standard", detail: "m/44'/501'/0'/0'"),
-        Self(id: "trust", title: "Trust", detail: "m/44'/501'/0'"),
-        Self(id: "legacy", title: "Legacy", detail: "m/44'/501'"),
-    ]
+
+    static var bitcoinSingle: [Self] {
+        [
+            Self(id: "native", title: String(localized: "Native SegWit", bundle: AppText.bundle), detail: "BIP84 · bc1q…"),
+            Self(id: "taproot", title: "Taproot", detail: "BIP86 · bc1p…"),
+            Self(id: "nested", title: String(localized: "Nested SegWit", bundle: AppText.bundle), detail: "BIP49 · 3…"),
+            Self(id: "legacy", title: String(localized: "Legacy", bundle: AppText.bundle), detail: "BIP44 · 1…"),
+        ]
+    }
+    static var bitcoinMulti: [Self] {
+        [
+            Self(id: "multisig-native", title: String(localized: "Native SegWit", bundle: AppText.bundle), detail: "BIP48 · P2WSH"),
+            Self(id: "multisig-nested", title: String(localized: "Nested SegWit", bundle: AppText.bundle), detail: "BIP48 · P2SH-P2WSH"),
+        ]
+    }
+    static var solana: [Self] {
+        [
+            Self(id: "standard", title: String(localized: "Standard", bundle: AppText.bundle), detail: "m/44'/501'/0'/0'"),
+            Self(id: "trust", title: "Trust", detail: "m/44'/501'/0'"),
+            Self(id: "legacy", title: String(localized: "Legacy", bundle: AppText.bundle), detail: "m/44'/501'"),
+        ]
+    }
 }
 
 /// Segmented chain switcher with each network's own logo. The selected chain
@@ -254,7 +261,7 @@ struct ConnectView: View {
         .animation(.smooth(duration: 0.2), value: current)
     }
 
-    private var exportModes: [(String, String)]? {
+    private var exportModes: [(String, LocalizedStringKey)]? {
         switch chain {
         case .bitcoin: multisig ? nil : [("accountXpub", "Account XPUB"), ("address", "Address")]
         case .evm, .solana: [("wallet", "Wallet"), ("address", "Address")]
@@ -308,7 +315,7 @@ struct ConnectView: View {
     private func payloadNotes(_ view: QRPayloadView) -> [String] {
         guard view.format == .json, let hex = store.publicMetadata(for: walletID)?.masterFingerprint,
               let value = UInt32(hex, radix: 16), view.text.contains(String(value)) else { return [] }
-        return ["Fingerprints are stored as 32-bit numbers: \(value) is fingerprint \(hex.uppercased())."]
+        return [String(localized: "Fingerprints are stored as 32-bit numbers: \(String(value)) is fingerprint \(hex.uppercased()).", bundle: AppText.bundle)]
     }
 
     @ViewBuilder private var notes: some View {
@@ -401,6 +408,10 @@ struct WalletLevelPairingView: View {
                     Text("BTC · EVM · TRON · SOL").font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if payload?.bitcoinMultisig != nil {
+                    Label("Bitcoin multisig key included (BIP48)", systemImage: "person.2.fill")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -483,7 +494,20 @@ struct WalletLevelPairingView: View {
                     Divider()
                 }
             }
-            DetailLine(label: "Format", value: "bittool-signer-wallet v2 · ur:bytes (canonical CBOR) · \(payload.payloadBytes) bytes", monospaced: false)
+            if let account = payload.bitcoinMultisig {
+                Label("BTC Multisig", systemImage: "person.2.fill").font(.subheadline.weight(.semibold))
+                DetailLine(label: "Cosigner account path", value: account.accountPath)
+                // Keep long base58 text in groups so line wrapping never adds
+                // a hyphen that could be mistaken for part of the key.
+                AddressText(address: account.xpub, font: .footnote)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .accessibilityIdentifier("connect.btcMsXpub")
+                    .contextMenu {
+                        Button("Copy Payload", systemImage: "doc.on.doc") { Clipboard.copy(account.xpub) }
+                    }
+                Divider()
+            }
+            DetailLine(label: "Format", value: "bittool-signer-wallet v2 · ur:bytes (canonical CBOR) · \(AppText.byteCount(payload.payloadBytes))", monospaced: false)
             if let masterFingerprint { DetailLine(label: "Master fingerprint", value: masterFingerprint.uppercased()) }
             PayloadDisclosure(title: "Payload (JSON)", text: payload.json, identifier: "connect.walletJSON")
             Text("Public addresses and public keys only. No private key, recovery phrase or passphrase is included.")
@@ -515,10 +539,9 @@ struct WalletIdentityAuthorizationView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            PasswordField(.walletPassword, text: $password)
+            PasswordField(.walletPassword, text: $password, identifier: "connect.identityPassword")
                 .focused($focused)
                 .onSubmit(submit)
-                .accessibilityIdentifier("connect.identityPassword")
             if let error = operation.error {
                 Callout(verbatim: error, tone: .danger)
             }
@@ -728,6 +751,15 @@ struct SubmitWalletLink: View {
     }
 }
 
+struct SparrowCompatibilityNote: View {
+    var body: some View {
+        Text("Sparrow may omit previous transactions from SegWit QR codes. For a single input, scan the previous transaction when prompted. Otherwise import the full PSBT file.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// A titled grid of wallet icons, names and platforms.
 struct WalletGroup: View {
     let title: LocalizedStringKey
@@ -747,13 +779,14 @@ struct WalletGroup: View {
                         WalletAppIcon(asset: wallet.asset, size: 30)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(wallet.name).font(.subheadline).lineLimit(2).minimumScaleFactor(0.85)
-                            Text(wallet.platforms).font(.caption2).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85)
+                            Text(wallet.localizedPlatforms).font(.caption2).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                 }
             }
+            if wallets.contains(where: \.needsSparrowNote) { SparrowCompatibilityNote() }
         }
     }
 }

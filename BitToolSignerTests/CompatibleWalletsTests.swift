@@ -21,6 +21,7 @@ struct CompatibleWalletsTests {
             let wallets = CompatibleWallets.wallets(chain: .bitcoin, profile: profile, mode: "accountXpub")
             #expect(wallets.allSatisfy { $0.support == .signing })
             #expect(["Sparrow", "BlueWallet", "Nunchuk"].allSatisfy { name in wallets.contains { $0.name == name } })
+            #expect(wallets.filter(\.needsSparrowNote).map(\.name) == ["Sparrow"])
             // ZEUS's LND wallet has no legacy (P2PKH) addresses.
             #expect(wallets.contains { $0.name == "ZEUS" } == (profile != "legacy"))
         }

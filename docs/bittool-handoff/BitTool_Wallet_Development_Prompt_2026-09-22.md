@@ -15,8 +15,8 @@ can be handed straight to a development agent.
 > the accounts, the two CBOR layers, canonical encoding, the UR transport and the signing vectors —
 > still stands.
 >
-> **Updated 18 October 2026.** The wallet-level payload now exports **seven accounts** — four Bitcoin
-> script types, EVM, TRON — and **three Solana addresses**, across four animated frames, with 1,561
+> **Updated 18 December 2026.** The wallet-level payload now exports **eight accounts** including four Bitcoin
+> script types, EVM, TRON, Solana and a `btc-ms` cosigner, across five animated frames, with 1,869
 > bytes of inner CBOR at a 400-byte fragment length. The earlier version of this document described
 > three xpubs, one Solana address and 755 bytes. **Read entries by their `chain` and `script` or
 > `profile` fields, never by array index**, and collect every frame before decoding. The fixtures
@@ -142,7 +142,7 @@ size and complexity must still be checked. Do not discard and re-encode in order
 fields, and do not wrongly refuse a legitimate extension.
 
 The current export's inner payload has a 4,096-byte ceiling and a default `fragmentLength` of 400 bytes;
-the current example is **1,561 bytes across 4 frames**. **That is not a length or frame count every
+the current example is **1,869 bytes across 5 frames**. **That is not a length or frame count every
 wallet must assume** — the payload does not fit in one QR code, so a receiver must always handle
 multipart and must collect every frame before decoding. UR text should be recognized in either case.
 Frames are not simple string slices: use the BC-UR fountain decoder, validate Bytewords and UR
@@ -170,7 +170,9 @@ placeholders must not be used as test input:
 ```json
 {
   "protocol": "bittool-signer-wallet",
-  "version": 1,
+  "version": 2,
+  "khEpoch": 1,
+  "khSig": "<identity signature>",
   "mode": "full",
   "network": "mainnet",
   "masterFingerprint": "73c5da0a",
@@ -185,12 +187,13 @@ placeholders must not be used as test input:
       {"index":0,"path":"m/44'/501'/0'/0'","address":"<32-byte public key in Base58>"},
       {"index":0,"path":"m/44'/501'/0'","address":"<32-byte public key in Base58>"},
       {"index":0,"path":"m/44'/501'","address":"<32-byte public key in Base58>"}
-    ]}
+    ]},
+    {"chain":"btc-ms","accountPath":"m/48'/0'/0'/2'","script":"p2wsh","xpub":"<BTC cosigner xpub>","derive":{"receive":"0/*","change":"1/*"}}
   ]
 }
 ```
 
-**The current wallet-level QR carries four Bitcoin account xpubs, one EVM xpub, one TRON xpub and three
+**The current wallet-level QR carries four Bitcoin single-sig xpubs, a BIP48 cosigner, one EVM xpub, one TRON xpub and three
 Solana addresses.** Do not fill in or derive any Solana account that was not exported, and do not assume
 only one Bitcoin script type is present.
 
@@ -322,13 +325,12 @@ sighash, preserve existing cosigner signatures and metadata, then finalize, extr
 Bitcoin has no requestId as above, so bind the response to the locally pending unsigned transaction and
 the PSBT's key constraints rather than to the QR type or a txid string alone.
 
-The cold side also supports chain-level BIP44/49/86 exports, BIP48 multisig, and Taproot within its
-policy. **A wallet-level xpub does not constitute a multisig wallet and contains no BIP48 cosigner key,
-threshold or other signers.** Do not fabricate those accounts from this pairing. If BitTool Wallet's
-existing Bitcoin multisig feature is to interoperate, import the cold signer's chain-level BIP48
-cosigner QR separately, store the complete descriptor, threshold and every cosigner public key, and
-collect signatures one at a time with PSBTs. That extension is tracked and accepted separately; MuSig2
-and unknown Taproot scripts are not claimed as supported.
+App 1.3.1 adds one `btc-ms` entry to the wallet-level v2 `accounts` array. Earlier v2 codes may
+omit it. Validate the account and use its `xpub` as a BIP48 native P2WSH cosigner key. It cannot
+define a receive address alone. The identity signature does not authenticate this field.
+Gather the threshold and every cosigner key in the coordinator. See the [pairing rules](../Wallet-Pairing-v2.md)
+and [Bitcoin PSBT policy and change checks](../Bitcoin-Change.md) for `btcMsXpubs`, signing order
+and per-output derivations. Chain-level BIP48 exports remain available.
 
 ## 7. EVM: requests, address recovery and assembly
 
@@ -552,7 +554,7 @@ implementation is JavaScript, Swift or Kotlin, it must pass the same vectors.
 ### Automated tests
 
 1. Import the accompanying real current pairing and compare item by item: **the four Bitcoin account
-   xpubs, the EVM and TRON xpubs, the nine first addresses, and all three Solana paths and addresses**.
+   xpubs, the btc-ms cosigner xpub, the EVM and TRON xpubs, the nine first addresses, and all three Solana paths and addresses**.
    Validate the inner CBOR and the UR outer bytes, and confirm out-of-order and repeated frames produce
    the same result. **Every frame must be required before a result is produced** (the current payload is
    five frames; do not hard-code the count).

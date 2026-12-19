@@ -214,6 +214,29 @@ struct ReviewFlowSection: Identifiable, Hashable {
     }
 }
 
+/// Only the offline engine produces these entries. Keep decimal values as strings
+/// even for very large integers and translate only explicit engine phrases.
+struct ReviewIntentRow: Decodable, Hashable {
+    let label: String
+    let value: String
+    let symbol: String?
+    let asset: String?
+    let raw: String?
+    let valueKey: Bool?
+
+    var shownValue: String {
+        let text = valueKey == true ? ReviewText.phrase(value) : value
+        guard let symbol, !(valueKey == true && symbol == "raw units") else { return text }
+        return text + " " + (symbol == "raw units" || symbol == "raw unit" ? ReviewText.unit(symbol) : symbol)
+    }
+}
+
+struct ReviewIntent: Decodable, Hashable {
+    let action: String
+    let rows: [ReviewIntentRow]
+    let conditional: Bool?
+}
+
 /// Structured headline produced by the engine from the parsed signing bytes.
 struct ReviewDisplay: Hashable {
     let action: String
@@ -228,6 +251,8 @@ struct ReviewDisplay: Hashable {
     /// the same promise and must not be captioned as one.
     var feeKind: String? = nil
     let note: String?
+    var intents: [ReviewIntent] = []
+    var attached: ReviewIntentRow? = nil
     // NFT flows only. Absent (nil / empty) for every other request.
     var assetKind: ReviewAssetKind? = nil
     var assetContract: String? = nil
@@ -256,6 +281,19 @@ extension ReviewDisplay {
                   fee: raw["fee"] as? String,
                   note: raw["note"] as? String)
         feeKind = raw["feeKind"] as? String
+        if raw["intents"] != nil {
+            // Decode all steps together. Never show just the valid prefix of a batch.
+            struct Steps: Decodable {
+                let intents: [ReviewIntent]
+                let attached: ReviewIntentRow?
+            }
+            guard JSONSerialization.isValidJSONObject(raw),
+                  let data = try? JSONSerialization.data(withJSONObject: raw),
+                  let steps = try? JSONDecoder().decode(Steps.self, from: data),
+                  !steps.intents.isEmpty, steps.intents.allSatisfy({ !$0.rows.isEmpty }) else { return nil }
+            intents = steps.intents
+            attached = steps.attached
+        }
         assetKind = (raw["assetKind"] as? String).flatMap(ReviewAssetKind.init(rawValue:))
         // No or unknown kind: nothing NFT-specific is shown, not even a contract box.
         guard assetKind != nil else { return }
@@ -284,7 +322,7 @@ extension ReviewDisplay {
             .map(boundedLine)
         guard lines.count > maxListLines else { return lines }
         let shown = lines.prefix(maxListLines - 1)
-        return Array(shown) + ["+\(lines.count - shown.count) more (see Details)"]
+        return Array(shown) + [String(localized: "+\(lines.count - shown.count) more (see Details)", bundle: AppText.bundle)]
     }
 
     /// An over-long line is cut in the middle: the start (the amount) and the
@@ -500,16 +538,20 @@ struct WalletIdentitySignature: Sendable, Equatable {
 /// written when a wallet is created, imported or repaired; a wallet saved before
 /// version 1.3.0 has none until its password is entered once.
 struct WalletBackupFacts: Sendable, Equatable {
+    /// Observed locally at creation. The words alone cannot tell us their origin.
+    enum Generation: String, Sendable { case system, dice }
     let format: RecoveryPhraseKind
     let hasPassphrase: Bool
+    let generation: Generation?
 
-    init(format: RecoveryPhraseKind, hasPassphrase: Bool) {
+    init(format: RecoveryPhraseKind, hasPassphrase: Bool, generation: Generation? = nil) {
         self.format = format; self.hasPassphrase = hasPassphrase
+        self.generation = format == .bip39 ? generation : nil
     }
 
     /// From the stored words themselves, which say what they are.
-    init(mnemonic: String, passphrase: String) {
-        self.init(format: RecoveryPhraseKind.of(mnemonic), hasPassphrase: !passphrase.isEmpty)
+    init(mnemonic: String, passphrase: String, generation: Generation? = nil) {
+        self.init(format: RecoveryPhraseKind.of(mnemonic), hasPassphrase: !passphrase.isEmpty, generation: generation)
     }
 
     /// A damaged or unknown record reads as "not recorded yet".
@@ -517,13 +559,25 @@ struct WalletBackupFacts: Sendable, Equatable {
         guard let stored = stored as? [String: Any], let hasPassphrase = stored["hasPassphrase"] as? Bool,
               let format = stored["format"] as? String else { return nil }
         switch format {
-        case "bip39": self.init(format: .bip39, hasPassphrase: hasPassphrase)
+        case "bip39":
+            let source = (stored["generation"] as? String).flatMap(Generation.init(rawValue:))
+            self.init(format: .bip39, hasPassphrase: hasPassphrase, generation: source)
         case "slip39": self.init(format: .slip39, hasPassphrase: hasPassphrase)
         default: return nil
         }
     }
 
-    var raw: [String: Any] { ["format": format == .slip39 ? "slip39" : "bip39", "hasPassphrase": hasPassphrase] }
+    var raw: [String: Any] {
+        var result: [String: Any] = ["format": format == .slip39 ? "slip39" : "bip39", "hasPassphrase": hasPassphrase]
+        result["generation"] = generation?.rawValue
+        return result
+    }
+
+    func preservingGeneration(from previous: Self?) -> Self {
+        guard let previous, previous.format == format, previous.hasPassphrase == hasPassphrase,
+              generation == nil else { return self }
+        return previous
+    }
 }
 
 /// A frozen, public-only document. Secrets never belong in this cache. The
@@ -594,6 +648,11 @@ struct WalletPublicMetadata: Sendable {
 /// BitTool Signer wallet-level pairing (`bittool-signer-wallet` v2): one QR for every
 /// chain family. `json` is the developer view of the exact encoded object.
 struct WalletPairingPayload: Equatable {
+    struct MultisigAccount: Equatable {
+        let accountPath: String
+        let xpub: String
+    }
+
     struct Line: Equatable, Identifiable {
         let chain: String
         /// Which account within the chain: a Bitcoin script type ("native",
@@ -609,6 +668,8 @@ struct WalletPairingPayload: Equatable {
     let text: String
     let mode: String
     let payloadBytes: Int
+    /// A BIP48 cosigner key has no standalone receive address. Older v2 codes omit it.
+    let bitcoinMultisig: MultisigAccount?
     let firstAddresses: [Line]
     let json: String
 
@@ -620,6 +681,11 @@ struct WalletPairingPayload: Equatable {
         text = raw["text"] as? String ?? frames.joined(separator: "\n")
         mode = raw["mode"] as? String ?? ""
         payloadBytes = raw["payloadBytes"] as? Int ?? 0
+        let accounts = payload["accounts"] as? [[String: Any]] ?? []
+        bitcoinMultisig = accounts.first { $0["chain"] as? String == "btc-ms" }.flatMap { account in
+            guard let path = account["accountPath"] as? String, let xpub = account["xpub"] as? String else { return nil }
+            return MultisigAccount(accountPath: path, xpub: xpub)
+        }
         firstAddresses = (raw["verify"] as? [[String: Any]] ?? []).compactMap { item in
             guard let chain = item["chain"] as? String, let address = item["address"] as? String, let path = item["path"] as? String else { return nil }
             return Line(chain: chain, profile: item["profile"] as? String ?? "standard", address: address, path: path)
@@ -671,12 +737,13 @@ struct QRPayloadView: Equatable {
 
     /// The transport, e.g. "ur:crypto-account · CBOR · 162 bytes".
     var summary: String {
-        let bytes = "\(byteCount.formatted()) bytes"
+        let bytes = AppText.byteCount(byteCount)
+        let plainText = String(localized: "Plain text", bundle: AppText.bundle)
         switch qrType {
         case "bbqr-psbt": return "BBQr · PSBT (\(bbqrEncoding == "H" ? "hex" : "Base32")) · \(bytes)"
-        case "psbt-base64": return "Plain text · PSBT Base64 · \(bytes)"
-        case "psbt-hex": return "Plain text · PSBT hex · \(bytes)"
-        case nil, "address": return "Plain text · \(bytes)"
+        case "psbt-base64": return "\(plainText) · PSBT Base64 · \(bytes)"
+        case "psbt-hex": return "\(plainText) · PSBT hex · \(bytes)"
+        case nil, "address": return "\(plainText) · \(bytes)"
         case let type?: return "ur:\(type) · CBOR · \(bytes)"
         }
     }

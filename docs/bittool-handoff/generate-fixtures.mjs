@@ -94,6 +94,9 @@ fs.writeFileSync(path.join(here, '../kh2_bittool_vectors.json'), JSON.stringify(
 const pairing = createWalletPairing({ publicIndex, khSig: identities[0].signature });
 const { identity: decodedIdentity, ...decodedPairing } = decodeWalletPairing({ frames: [...pairing.frames].reverse() });
 assert.deepEqual(decodedPairing, pairing.payload);
+assert.equal(decodedPairing.accounts.filter(a => a.chain === 'btc-ms').length, 1);
+assert.equal(decodedPairing.accounts.find(a => a.chain === 'btc-ms').xpub,
+             publicIndex.bitcoinPublicNodes.find(n => n.scriptProfile === 'multisig-native').xpub);
 assert.deepEqual(decodedIdentity, walletPairingIdentity(pairing.payload));
 assert.equal(decodedIdentity.address, identities[0].address);
 const inner = canonicalCBOR(pairing.payload), outer = readFrames(pairing.frames).cbor;
@@ -107,7 +110,7 @@ save('wallet-pairing-current.json', {
 });
 // A v1 payload: no identity signature. A BitTool Wallet 1.1.0 receiver must refuse
 // it, because a watch wallet built from it cannot register with the backend.
-const v1 = { ...pairing.payload, version: 1 };
+const v1 = { ...pairing.payload, version: 1, accounts: pairing.payload.accounts.filter(a => a.chain !== 'btc-ms') };
 delete v1.khSig; delete v1.khEpoch;
 const v1Bytes = canonicalCBOR(v1);
 assert.throws(() => decodeWalletPairing({ frames: frames('bytes', cbor(v1Bytes), 200) }), /version/);

@@ -55,7 +55,7 @@ struct WelcomeView: View {
             // separate thought from the two actions above them.
             .padding(.top, 12)
         }
-        .sheet(item: $legal) { LegalDocumentSheet(document: $0) }
+        .sheet(item: $legal) { LegalDocumentSheet(document: $0).networkBanner() }
         .onAppear { withAnimation(reduceMotion ? nil : .spring(duration: 0.8)) { appeared = true } }
     }
 

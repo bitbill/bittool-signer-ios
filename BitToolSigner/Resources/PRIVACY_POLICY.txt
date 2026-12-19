@@ -1,14 +1,19 @@
 Privacy Policy
-Version 1.1 · Effective 16 October 2026
+Version 1.2 · Effective 18 December 2026
 
 ## In short
-BitTool Signer, published by BITTOOL PTE. LTD. ("we", "us"), collects nothing. It has no accounts, no servers and no networking code at all. Everything you see in the app is produced on your device, and this page is stored inside the app rather than on a website.
+BitTool Signer, published by BITTOOL PTE. LTD. ("we", "us"), collects nothing. It has no accounts or servers and opens no network connections. Everything you see in the app is produced on your device, and this page is stored inside the app rather than on a website.
 
 ## 1. What we collect
 Nothing. We run no servers and receive no data from the app. There is no sign-up, no telemetry, no analytics, no crash reporting, no advertising and no tracking. The app does bundle open-source libraries for cryptography and encoding (listed in Settings › Open Source › Third-Party Notices), but none of them can reach the network or collect anything.
 
 ### Why iOS may ask about wireless data
-On iPhones sold in mainland China, iOS keeps a per-app switch for Wi-Fi and cellular data, and asks about it when an app is first used. That prompt comes from iOS, not from BitTool Signer. Choose "Don't Allow": nothing in the app needs a connection, and nothing will stop working. The app contains no networking code and links no networking framework, so it cannot send or receive anything either way.
+On iPhones sold in mainland China, iOS keeps a per-app switch for Wi-Fi and cellular data, and asks about it when an app is first used. That prompt comes from iOS, not from BitTool Signer. Choose "Don't Allow": nothing in the app needs a connection, and nothing will stop working.
+
+### Local safety warnings
+BitTool Signer uses Apple’s NWPathMonitor to read the network status provided by iOS. It makes no network requests, keeps no history of connections and sends no data. A warning means iOS reports a usable network path. The absence of a warning does not guarantee isolation. Check the device settings yourself.
+
+If you generate a recovery phrase with dice, the app processes the rolls in memory. It never saves or transmits the rolls. Only the resulting phrase is kept when you save the encrypted wallet.
 
 ## 2. What the app stores on your device
 - Wallets: your recovery phrase and optional passphrase, encrypted with your wallet password and a key held in the device's Keychain. They are only ever decrypted in memory, after you type that password.
@@ -55,4 +60,4 @@ support@bittool.com
 
 https://bittool.com/signer
 
-BitTool Signer has no networking code, so nothing here can send a message for you. Write to that address from another device.
+BitTool Signer cannot send a message for you. Write to that address from another device.

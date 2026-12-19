@@ -5,6 +5,19 @@ import UIKit
 /// Notification/lifecycle tests contain no phrase, image or screenshot data.
 @MainActor
 struct RecoveryScreenshotTests {
+    @Test(arguments: AppLanguage.allCases.filter { $0 != .system && $0 != .english })
+    func screenshotWarningIsTranslated(language: AppLanguage) throws {
+        let bundle = try #require(language.bundle)
+        for key in [
+            "Screenshot Detected",
+            "The phrase is hidden again, but the screenshot may already contain it. Delete it from Photos, Recently Deleted and any synced copies, and keep a written backup offline.",
+            "The screenshot may contain your recovery phrase or some of its words. Delete it from Photos, Recently Deleted and any synced copies, and keep a written backup offline.",
+        ] {
+            let value = bundle.localizedString(forKey: key, value: nil, table: nil)
+            #expect(!value.isEmpty && value != key, "Missing screenshot warning for \(language.rawValue)")
+        }
+    }
+
     @Test func repeatedScreenshotsInvokeCallbackAndRequireCurrentAcknowledgement() throws {
         let center = NotificationCenter()
         let environment = ScreenshotTestEnvironment()

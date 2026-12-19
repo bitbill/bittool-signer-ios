@@ -1,0 +1,51 @@
+{
+  "warning": "PUBLIC TEST ONLY. Synthetic inputs and public BIP39 test phrase. Never fund or broadcast.",
+  "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+  "passphrases": [
+    "",
+    "test-b",
+    "test-c"
+  ],
+  "btcMsXpubs": [
+    "xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf",
+    "xpub6F125Zo2vrtsguBLiHKUZGVX6aCUTKCkN76noNVUBXSFq4wAMRv51YDk3vEx72zam1oys8eA9HbDEaxewwvMcS2nAAoreSiTisvxqMrzUgb",
+    "xpub6FDT9NiqmqCjuSSAJoPDFnJXPbgaVKZACHwibk8PCGeKQ3F9iH3Yd6uwPTDjL8UFX73tviBVQU173RVR3WJvEAKR1BVohSaiTayhK5qxYY1"
+  ],
+  "order": "multi",
+  "required": 2,
+  "total": 3,
+  "input": {
+    "address": "bc1q4njzp0lmssp8k2wmxpnm5hqry7drjj4jyykjwf7896smkv3de44q8c55z8",
+    "branch": 0,
+    "index": 3,
+    "sats": 46000
+  },
+  "outputs": [
+    {
+      "role": "send",
+      "address": "bc1qgh4ywkncjxudwrsdv8r89htzzmgjt2e92nn8e2",
+      "sats": 5000
+    },
+    {
+      "role": "change",
+      "address": "bc1qmakh00tj0qdka5l00ft2gt79qw9qsmz9lq9fv3cgfvqts5er7zqs0t7c65",
+      "branch": 1,
+      "index": 100000,
+      "hinted": true,
+      "sats": 20000
+    },
+    {
+      "role": "change",
+      "address": "bc1qdshdlw7mzuf0u3lw2us2eg8ajhe6f8qgctwq3n596chw8m6ywj7qlc950s",
+      "branch": 0,
+      "index": 99,
+      "hinted": false,
+      "sats": 20000
+    }
+  ],
+  "feeSats": 1000,
+  "psbtBase64": "cHNidP8BAKgCAAAAAat4R9poSmi6Pcjpwz7pl5zzQCAEjLJItR0D3sOl2uIeAAAAAAD/////A4gTAAAAAAAAFgAURepHWniRuNcODWHGct1iFtElqyUgTgAAAAAAACIAIN9td71yeBtu0+96VqQvxQOKCGxF+AqWRwhLALhTI/CBIE4AAAAAAAAiACBsLt+72xcS/kfuVyCsoP2V86ScCMLcCM6F1i7j70R0vAAAAAAK/AdiaXR0b29sAf1mAXsiYnRjTXNYcHVicyI6WyJ4cHViNkRrRkFYV1EyZEh4cTJ2YXRydDlxeUEzYlhZVTRUb1dRd0NIYmY1WEIybVNUZXhjSFpDZUtTMVZaWWNQb0JkNVg4eVZjYlhGSEpSOVI4VUNWcHQ4MlZYMVZoUjI4bUN5eFVGTDRyNktGcmYiLCJ4cHViNkYxMjVabzJ2cnRzZ3VCTGlIS1VaR1ZYNmFDVVRLQ2tONzZub05WVUJYU0ZxNHdBTVJ2NTFZRGszdkV4NzJ6YW0xb3lzOGVBOUhiREVheGV3d3ZNY1MybkFBb3JlU2lUaXN2eHFNcnpVZ2IiLCJ4cHViNkZEVDlOaXFtcUNqdVNTQUpvUERGbkpYUGJnYVZLWkFDSHdpYms4UENHZUtRM0Y5aUgzWWQ2dXdQVERqTDhVRlg3M3R2aUJWUVUxNzNSVlIzV0p2RUFLUjFCVm9oU2FpVGF5aEs1cXhZWTEiXX0AAQBeAgAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAAAA/////wGwswAAAAAAACIAIKzkIL/7hAJ7KdswZ7pcAyeaOUqyIS0nJ8cuobsyLc1qAAAAAAEBK7CzAAAAAAAAIgAgrOQgv/uEAnsp2zBnulwDJ5o5SrIhLScnxy6huzItzWoBBWlSIQIlycD3oCO522KkAYXOb3TqhoOtshklh7WKrCb0f38etyECn/jA/YKZ0Q2LjU3zeM/NAUkq8JnDtIsKMUBZ9Kv8u+QhAwB/0ftR+3twRPyHoX8Se4yf1v9vrFRpUn2dL6TftL79U64iBgIlycD3oCO522KkAYXOb3TqhoOtshklh7WKrCb0f38etxxzxdoKMAAAgAAAAIAAAACAAgAAgAAAAAADAAAAAAAiAgMs/jaf3QtsbG97xSzQKrK7ydQxrozpJx6uUquxpt44DBxzxdoKMAAAgAAAAIAAAACAAgAAgAEAAACghgEAAAA=",
+  "psbtWithoutPolicy": "cHNidP8BAKgCAAAAAat4R9poSmi6Pcjpwz7pl5zzQCAEjLJItR0D3sOl2uIeAAAAAAD/////A4gTAAAAAAAAFgAURepHWniRuNcODWHGct1iFtElqyUgTgAAAAAAACIAIN9td71yeBtu0+96VqQvxQOKCGxF+AqWRwhLALhTI/CBIE4AAAAAAAAiACBsLt+72xcS/kfuVyCsoP2V86ScCMLcCM6F1i7j70R0vAAAAAAAAQBeAgAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAAAA/////wGwswAAAAAAACIAIKzkIL/7hAJ7KdswZ7pcAyeaOUqyIS0nJ8cuobsyLc1qAAAAAAEBK7CzAAAAAAAAIgAgrOQgv/uEAnsp2zBnulwDJ5o5SrIhLScnxy6huzItzWoBBWlSIQIlycD3oCO522KkAYXOb3TqhoOtshklh7WKrCb0f38etyECn/jA/YKZ0Q2LjU3zeM/NAUkq8JnDtIsKMUBZ9Kv8u+QhAwB/0ftR+3twRPyHoX8Se4yf1v9vrFRpUn2dL6TftL79U64iBgIlycD3oCO522KkAYXOb3TqhoOtshklh7WKrCb0f38etxxzxdoKMAAAgAAAAIAAAACAAgAAgAAAAAADAAAAAAAiAgMs/jaf3QtsbG97xSzQKrK7ydQxrozpJx6uUquxpt44DBxzxdoKMAAAgAAAAIAAAACAAgAAgAEAAACghgEAAAA=",
+  "summary": "Send 0.00005 BTC",
+  "firstSignedPSBTSHA256": "ec856ed266f9e51019b4e3d0b5ff56d75ef1c4a0e508a9a60745987a35208a99"
+}

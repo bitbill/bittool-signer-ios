@@ -131,7 +131,7 @@ final class AppAccessController: ObservableObject {
         guard !isLocked, !isInBackground else { throw AppIssue.message(String(localized: "Authenticate app access before changing App Lock.", bundle: AppText.bundle)) }
         if enabled {
             guard let count = walletCount, count > 0 else { throw AppIssue.message(String(localized: "Create a wallet before enabling App Lock.", bundle: AppText.bundle)) }
-            let epoch = try await performAuthentication { try await self.biometric.authenticate(reason: "Lock BitTool Signer with \(self.biometry.name).") }
+            let epoch = try await performAuthentication { try await self.biometric.authenticate(reason: String(localized: "Lock BitTool Signer with \(self.biometry.name).", bundle: AppText.bundle)) }
             try requireAuthentication(epoch)
             guard (walletCount ?? 0) > 0 else { throw CancellationError() }
         }
@@ -141,7 +141,7 @@ final class AppAccessController: ObservableObject {
 
     func authenticateBiometrics() async throws {
         guard isEnabled, isLocked else { return }
-        let epoch = try await performAuthentication { try await self.biometric.authenticate(reason: "Unlock BitTool Signer. Signing still requires the wallet password.") }
+        let epoch = try await performAuthentication { try await self.biometric.authenticate(reason: String(localized: "Unlock BitTool Signer. Signing still requires the wallet password.", bundle: AppText.bundle)) }
         try requireAuthentication(epoch)
         isLocked = false
     }

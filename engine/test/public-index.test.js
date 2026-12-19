@@ -161,11 +161,14 @@ function bitcoinRequest(entries,{derivations=true,multisig=false}={}){
   return {chain:'bitcoin',psbt:toBase64(tx.toPSBT())};
 }
 
-test('PSBT public matching fixes two wallet tasks, preserves partial signatures, and never scans beyond zero fallback',()=>{
+test('PSBT matching fixes two wallet tasks, preserves partial signatures, and keeps the single-sig input fallback at zero',()=>{
   const request=bitcoinRequest([{cache:A,path:"m/84'/0'/0'/0/8"},{cache:A,path:"m/84'/0'/0'/1/3"},{cache:B,path:"m/84'/0'/0'/0/0"}]);
   const plan=resolveSigningPlan({request,wallets});assert.equal(plan.status,'ready');assert.equal(plan.tasks.length,2);assert.deepEqual(plan.tasks[0].inputs,[0,1]);
   const first=signPlanTask({request,plan,taskId:plan.tasks[0].id,mnemonic:MN,riskAcknowledged:true});
-  const second=signPlanTask({request,plan,taskId:plan.tasks[1].id,mnemonic:MN2,previousResult:first});
+  // The outputs return to A. After verified change, the 30,000 sat fee is the entire cost.
+  assert.equal(plan.review.riskLevel,'high');
+  assert.throws(()=>signPlanTask({request,plan,taskId:plan.tasks[1].id,mnemonic:MN2,previousResult:first}),/Confirm/);
+  const second=signPlanTask({request,plan,taskId:plan.tasks[1].id,mnemonic:MN2,previousResult:first,riskAcknowledged:true});
   const tx=Transaction.fromPSBT(fromBase64(second.psbt));assert.equal(tx.getInput(0).partialSig.length,1);assert.equal(tx.getInput(2).partialSig.length,1);tx.finalize();assert.ok(tx.extract().length>0);
   assert.equal(second.requestHash,plan.requestHash);assert.deepEqual(second.completedTaskIds,plan.tasks.map(t=>t.id));
   for(const index of [0,1]){
@@ -237,7 +240,7 @@ test('TRON matches the 100 cached addresses without a path, any index with a pat
 test('PSBT plan rejects tampered accumulation and limits absent derivation cosigners to explicit scripts',()=>{
   const request=bitcoinRequest([{cache:A,path:"m/84'/0'/0'/0/0"},{cache:B,path:"m/84'/0'/0'/0/0"}]);
   const plan=resolveSigningPlan({request,wallets}),first=signPlanTask({request,plan,taskId:plan.tasks[0].id,mnemonic:MN,riskAcknowledged:true});
-  const second=()=>signPlanTask({request,plan,taskId:plan.tasks[1].id,mnemonic:MN2,previousResult:first});
+  const second=()=>signPlanTask({request,plan,taskId:plan.tasks[1].id,mnemonic:MN2,previousResult:first,riskAcknowledged:true});
   const changed=RawPSBTV0.decode(fromBase64(first.psbt));delete changed.inputs[1].bip32Derivation;first.psbt=toBase64(RawPSBTV0.encode(changed));
   assert.throws(second,/metadata/);
   const cosignerAsSingle=bitcoinRequest([{cache:A,path:"m/48'/0'/0'/2'/0/0"}],{derivations:false});assert.equal(resolveSigningPlan({request:cosignerAsSingle,wallets}).status,'noMatch');

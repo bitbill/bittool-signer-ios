@@ -6,6 +6,7 @@ import { getAddress } from 'ethers/address';
 import { keccak256 } from 'ethers/crypto';
 import { concat as hexConcat, toUtf8String } from 'ethers/utils';
 import { lookupToken, evmNetwork } from './token-registry.js';
+import { decodeProtocol } from './clear-evm.js';
 import { describeContract } from './known-contracts.js';
 import { check, fail, field, reviewResult, hexToBytes, bytesToHex, uint, decimal, stable, equal, Reader } from './util.js';
 import { PATHS, withKey } from './keys.js';
@@ -94,6 +95,9 @@ export function decodeCall(to, data, value = 0n, depth = 0, context = {}) {
   if (raw.length >= 4) try { parsed = ABI.parseTransaction({ data, value }); } catch { fail('CALLDATA', 'Malformed contract call.'); }
   const contract = getAddress(to);
   if (!parsed) {
+    const decoded = decodeProtocol(contract, data, value, depth, context);
+    if (decoded) return { ...decoded, fields: [...fields,...decoded.fields],
+      warnings: [...decoded.warnings, GENERIC_CALL_WARNING] };
     return { title: 'Unknown contract call', counterparty: { address: contract, role: 'contract' },
       fields: [...fields, field('Function selector', data.slice(0, 10)), field('Exact calldata', data)],
       warnings: ['HIGH RISK: This contract method is not decoded. The contract may move assets or change permissions.'],
@@ -250,7 +254,7 @@ export function decodeCall(to, data, value = 0n, depth = 0, context = {}) {
     // The same rule as the SafeTx typed-data path: an encoded value on a
     // DELEGATECALL is never paid, so it is reported, never shown as an amount.
     const delegated = a[3] === 1n;
-    const inner = decodeCall(a[0], a[2], delegated ? 0n : a[1], depth + 1, context);
+    const inner = decodeCall(a[0], a[2], delegated ? 0n : a[1], depth + 1, { ...context, delegate: delegated });
     if (delegated && a[1] > 0n) {
       fields.push(field('Ignored delegatecall value', `${a[1]} wei encoded on a DELEGATECALL, which transfers nothing`));
       warnings.push(`This Safe transaction encodes a value of ${a[1]} wei on a DELEGATECALL. The Safe does not transfer it; it is not part of the amount shown.`);
@@ -275,7 +279,7 @@ export function decodeCall(to, data, value = 0n, depth = 0, context = {}) {
       const length = BigInt('0x' + bytesToHex(reader.take(32)));
       check(length <= 65536n, 'LIMIT', 'MultiSend calldata is too large.');
       const innerData = '0x' + bytesToHex(reader.take(Number(length)));
-      const inner = decodeCall(destination, innerData, op ? 0n : innerValue, depth + 1, context);
+      const inner = decodeCall(destination, innerData, op ? 0n : innerValue, depth + 1, { ...context, delegate: !!op });
       // What this branch debits from the executing account. A CALL debits the
       // value handed to it, and whatever the target then does is the target's
       // own money. A DELEGATECALL debits nothing immediately but runs with the
@@ -343,6 +347,11 @@ export function decodeCall(to, data, value = 0n, depth = 0, context = {}) {
       ? display('Batch Transaction', { amount: decimal(value, 18), symbol: network.symbol,
                                        headline: [`${headline}`, inner].filter(Boolean).join(' · ') })
       : display('Batch Transaction', { headline, ...(inner ? { amount: decimal(moved, 18), symbol: network.symbol } : {}) });
+    const intents = calls.flatMap(c => c.inner.display?.intents ?? []);
+    if (intents.length) {
+      check(intents.length <= 32, 'LIMIT', 'Nested calls are too deep.');
+      callDisplay.intents = intents;
+    }
     summary = `Batch: ${headline}`;
     // Running as a DELEGATECALL, this batch spends the caller's balance.
     forwards = moved;
@@ -375,7 +384,7 @@ export function decodeCall(to, data, value = 0n, depth = 0, context = {}) {
       callDisplay = { ...callDisplay, amount: decimal(value, 18), symbol: network.symbol,
         assetContractLabel: `${assetContractLabel ?? 'Contract'} · receives the ${nativeAmount(network, value)}` };
     } else callDisplay = display(callDisplay.action, { amount: decimal(value, 18), symbol: network.symbol, headline: callDisplay.amount ? `${callDisplay.amount} ${callDisplay.symbol}` : callDisplay.headline, counterpartyLabel: 'Contract', counterparty: contract,
-      assetKind, assetContract, assetContractLabel, tokenId });
+      assetKind, assetContract, assetContractLabel, tokenId, intents: callDisplay.intents, attached: callDisplay.attached });
     if (summary) summary += ` (also sends ${nativeAmount(network, value)})`;
   }
   // `forwards` is what the *executing* account pays out through this call's own
@@ -570,7 +579,7 @@ function typedDataReview(request, common) {
     // a value on a DELEGATECALL is never paid and must not be shown as the
     // amount. It is reported separately instead.
     const delegated = m.operation === 1n;
-    const inner = decodeCall(m.to, m.data, delegated ? 0n : m.value, 0, context);
+    const inner = decodeCall(m.to, m.data, delegated ? 0n : m.value, 0, { ...context, delegate: delegated });
     if (delegated && m.value > 0n) {
       fields.push(field('Ignored delegatecall value', `${m.value} wei encoded on a DELEGATECALL, which transfers nothing`));
       warnings.push(`This Safe transaction encodes a value of ${m.value} wei on a DELEGATECALL. The Safe does not transfer it; it is not part of the amount shown.`);
@@ -792,6 +801,7 @@ export function parseEVM(request, context = {}) {
       : (one.isSigner ? 'Hands this account to a contract' : 'Hands another account to a contract') + (one.everyChain ? ' on every chain' : '');
     title = action;
     callDisplay = { action, headline, ...(one && !one.revokes && !movesFunds ? { counterpartyLabel: 'Delegate contract', counterparty: one.delegate } : {}) };
+    if (call.display?.intents) Object.assign(callDisplay, { intents: call.display.intents, attached: call.display.attached });
     const whose = entry => entry.isSigner ? 'this account' : entry.authority ? 'account ' + getAddress(entry.authority) : 'an account';
     const moved = tx.value > 0n ? nativeAmount(network, tx.value) : call.asset ? `${call.asset.displayAmount} ${call.asset.symbol}` : undefined;
     delegationSummary = (!one ? `${entries.length} account delegations` : one.revokes ? `Remove the code delegation of ${whose(one)}`

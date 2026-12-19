@@ -10,15 +10,20 @@ final class ScanSession: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var received = 0
     @Published private(set) var processing = false
+    @Published private(set) var previousTxid: String?
     @Published var error: String?
     private var seen = Set<String>()
     private var queue: [String] = []
     private var token = UUID()
+    private var reading: Task<Void, Never>?
     private var ready = false
     private var onComplete: (@MainActor () -> Void)?
 
     /// Drawn verbatim, so it is localized here rather than by the view.
     var status: String? {
+        if previousTxid != nil {
+            return String(localized: "Scan the QR code for the previous transaction with this ID, or import the full PSBT file.", bundle: AppText.bundle)
+        }
         if processing && received == 1 { return String(localized: "Reading request…", bundle: AppText.bundle) }
         if received > 1 && progress < 1 {
             return String(localized: "Keep the animated code in view · \(received) parts", bundle: AppText.bundle)
@@ -48,12 +53,21 @@ final class ScanSession: ObservableObject {
     }
 
     func reset() {
+        reading?.cancel(); reading = nil
         token = UUID(); seen = []; queue = []; progress = 0; received = 0
-        processing = false; error = nil; ready = false; onComplete = nil
+        processing = false; error = nil; ready = false; onComplete = nil; previousTxid = nil
     }
 
     func receive(_ frame: String, store: AppStore, completed: @escaping @MainActor () -> Void) {
         guard error == nil, store.review == nil else { return }
+        if previousTxid != nil {
+            // Ignore the original PSBT's continuing fountain stream while
+            // the user opens the previous transaction on the other device.
+            let prefix = frame.prefix(10).uppercased()
+            let transactionBBQR = prefix.hasPrefix("B$") && prefix.dropFirst(3).first == "T"
+            let rawHex = prefix.allSatisfy(\.isHexDigit) && prefix != "70736274FF"
+            guard prefix.hasPrefix("UR:BYTES/") || transactionBBQR || rawHex else { return }
+        }
         onComplete = completed
         // A frame is counted and queued once. Draining, though, is attempted on
         // every delivery: a static request is one frame, so after an interrupted
@@ -71,12 +85,13 @@ final class ScanSession: ObservableObject {
         let frame = queue.removeFirst()
         processing = true
         let id = token, epoch = store.securityEpoch
-        Task { @MainActor in
+        reading = Task { @MainActor in
+            guard !Task.isCancelled else { return }
             let outcome: Result<Double, Error>
             do { outcome = .success(try await store.receive(frame: frame)) }
             catch { outcome = .failure(error) }
             guard token == id else { return }
-            processing = false
+            processing = false; reading = nil
             guard epoch == store.securityEpoch else {
                 // Interrupted by backgrounding: requeue this part. `receive`
                 // drains on every delivery, including an already-seen frame, so
@@ -85,6 +100,10 @@ final class ScanSession: ObservableObject {
             }
             switch outcome {
             case .success(let value):
+                if let txid = store.scanPreviousTxid, previousTxid == nil {
+                    previousTxid = txid
+                    seen = []; queue = []; received = 0; progress = 0
+                }
                 progress = max(progress, value)
                 if store.review != nil { completed() } else { drain(store: store, completed: completed) }
             case .failure(let error):
@@ -153,13 +172,13 @@ struct ScanHomeView: View {
         .background(Palette.background)
         .navigationTitle("Scan")
         .fullScreenCover(isPresented: $scanning, onDismiss: { session.stop(store: store) }) {
-            QRScannerView(progress: session.progress, status: session.status, error: session.error,
+            QRScannerView(progress: session.progress, status: session.status, previousTxid: session.previousTxid, error: session.error,
                           onReset: { session.start(store: store) }) { frame in
                 session.receive(frame, store: store) { scanning = false }
             }
             .onAppear { session.start(store: store) }
         }
-        .sheet(isPresented: $pasting) { PasteRequestSheet() }
+        .sheet(isPresented: $pasting) { PasteRequestSheet().networkBanner() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .plainText, .json], allowsMultipleSelection: false) { result in
             importFile(result)
         }

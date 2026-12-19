@@ -52,7 +52,7 @@ struct SettingsTab: View {
                     .accessibilityIdentifier("settings.appearance")
                     Picker(selection: $language) {
                         ForEach(AppLanguage.selectable) { option in
-                            Text(option == .system ? String(localized: "System") : option.endonym).tag(option.rawValue)
+                            (option == .system ? Text("System") : Text(verbatim: option.endonym)).tag(option.rawValue)
                         }
                     } label: {
                         Label("Language", systemImage: "globe")
@@ -172,11 +172,11 @@ struct CompatibilityView: View {
                 Callout("BitTool Signer uses open QR standards. The wallets below support these formats according to their documentation, source code or official QR hardware-wallet guides (September 2026). Versions change, so always compare addresses in both apps before receiving funds.", tone: .info)
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
-            item(.bitcoin, formats: "crypto-account (account xpub), crypto-psbt, BBQR, Base64 PSBT",
+            item(.bitcoin, formats: "crypto-account (" + String(localized: "Account XPUB", bundle: AppText.bundle) + "), crypto-psbt, BBQR, Base64 PSBT",
                  signing: "PSBT v0/v2: single-sig (Legacy, Nested, Native SegWit, Taproot) and multisig (P2SH, P2SH-P2WSH, P2WSH, Taproot script path). MuSig2 is not supported.")
             item(.evm, formats: "crypto-hdkey (EIP-4527), eth-sign-request / eth-signature",
                  signing: "Legacy, EIP-2930, EIP-1559 and EIP-7702 transactions on any EVM chain, personal messages and EIP-712 typed data, including Safe, Permit2 and NFT marketplace orders.")
-            item(.tron, formats: "Address QR (any index), tron-sign-request / tron-signature",
+            item(.tron, formats: String(localized: "Address QR (any index)", bundle: AppText.bundle) + ", tron-sign-request / tron-signature",
                  signing: "TRX and TRC-20 transfers, contract calls, permission updates and Stake 2.0 resources. No mainstream wallet sends TRON transactions to a QR signer in this format yet.")
             item(.solana, formats: "crypto-multi-accounts, sol-sign-request / sol-signature",
                  signing: "Legacy and v0 transactions, including address lookup tables, and messages. An address a table supplies is labelled as such and cannot be shown, so the review marks the transaction high risk.")
@@ -188,7 +188,7 @@ struct CompatibilityView: View {
                         .accessibilityHidden(true)
                     Text("Wallet Level · all chains").font(.headline)
                 }
-                DetailLine(label: "QR format", value: "bittool-signer-wallet v2 (ur:bytes, canonical CBOR): an account xpub for each Bitcoin address type, for EVM and for TRON, all three Solana addresses and this wallet’s identity signature, in one animated QR", monospaced: false)
+                DetailLine(label: "QR format", value: "bittool-signer-wallet v2 (ur:bytes, canonical CBOR) · BTC (BIP44/49/84/86) · btc-ms (BIP48) · EVM · TRON · SOL · khSig", monospaced: false)
                 WalletGroup(title: "Works with", systemImage: "qrcode.viewfinder", wallets: CompatibleWallets.walletLevel)
                     .padding(.vertical, 4)
             }
@@ -265,9 +265,9 @@ struct OpenSourceView: View {
             Section {
                 DetailLine(label: "App version", value: version)
                 DetailLine(label: "Signing engine", value: engineDigest ?? String(localized: "Reading…", bundle: AppText.bundle))
-                DetailLine(label: "Engine size", value: engineBytes.map { "\($0.formatted()) bytes" } ?? String(localized: "Reading…", bundle: AppText.bundle))
+                DetailLine(label: "Engine size", value: engineBytes.map(AppText.byteCount) ?? String(localized: "Reading…", bundle: AppText.bundle))
                 DetailLine(label: "Token registry", value: registryVersion ?? String(localized: "Reading…", bundle: AppText.bundle))
-                DetailLine(label: "Networking code", value: String(localized: "None", bundle: AppText.bundle))
+                DetailLine(label: "Networking code", value: "NWPathMonitor")
             } header: {
                 Text("This build")
             } footer: {

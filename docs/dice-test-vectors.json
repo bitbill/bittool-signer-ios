@@ -1,0 +1,19 @@
+{
+  "warning": "Public predictable test data. Never use to store funds.",
+  "cases": [
+    {
+      "count": 50,
+      "digits": "12345612345612345612345612345612345612345612345612",
+      "sha256": "ee72ae915a4e6ea7ccbeb8e5e5eecef29a1d0d90f053183726a424b6d3b07325",
+      "entropyHex": "ee72ae915a4e6ea7ccbeb8e5e5eecef2",
+      "mnemonic": "unveil nice picture region tragic fault cream strike tourist control recipe tourist"
+    },
+    {
+      "count": 99,
+      "digits": "123456123456123456123456123456123456123456123456123456123456123456123456123456123456123456123456123",
+      "sha256": "5588d3630bd19f6375b7bd922457af34ea9c74f00807566a1cf808e445dc8c20",
+      "entropyHex": "5588d3630bd19f6375b7bd922457af34ea9c74f00807566a1cf808e445dc8c20",
+      "mnemonic": "few educate sugar bless boring random strategy waste mutual cargo type hawk prefer denial scan abstract filter extend dignity balcony dust unusual correct bubble"
+    }
+  ]
+}

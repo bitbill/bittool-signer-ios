@@ -45,8 +45,8 @@ test('BitTool Signer exports one wallet-level form: the account-level payload', 
   assert.deepEqual(Object.keys(p).sort(), ['accounts', 'identity', 'khEpoch', 'khSig', 'masterFingerprint', 'mode', 'network', 'protocol', 'version']);
   assert.deepEqual([p.protocol, p.version, p.mode, p.network, p.masterFingerprint], ['bittool-signer-wallet', 2, 'full', 'mainnet', '73c5da0a']);
   assert.deepEqual([p.khEpoch, p.khSig], [1, SIG]);
-  assert.deepEqual(p.accounts.map(a => a.chain), ['btc', 'btc', 'btc', 'btc', 'evm', 'tron', 'sol']);
-  // Every exported account gets a first address to check: the four Bitcoin
+  assert.deepEqual(p.accounts.map(a => a.chain), ['btc', 'btc', 'btc', 'btc', 'evm', 'tron', 'sol', 'btc-ms']);
+  // Only accounts that can receive independently have a first address: the four Bitcoin
   // script types in offer order, EVM, TRON, then the three Solana profiles.
   assert.deepEqual(qr.verify.map(v => v.address), [
     'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',          // Native SegWit
@@ -65,7 +65,7 @@ test('BitTool Signer exports one wallet-level form: the account-level payload', 
   assert.ok(!qr.verify.some(v => v.address === IDENTITY.address));
 });
 
-test('The payload holds four BTC xpubs, EVM, TRON and the three Solana addresses', () => {
+test('The payload holds four BTC xpubs, a BTC multisig cosigner, EVM, TRON and the three Solana addresses', () => {
   const qr = pairing();
   // An animated QR: a multi-part ur:bytes sequence the wallet reassembles.
   assert.ok(qr.frames.length >= 2, `animated, got ${qr.frames.length} frame(s)`);
@@ -79,6 +79,10 @@ test('The payload holds four BTC xpubs, EVM, TRON and the three Solana addresses
   const evm = p.accounts.find(a => a.chain === 'evm'), tron = p.accounts.find(a => a.chain === 'tron');
   const sol = p.accounts.find(a => a.chain === 'sol');
   const root = HDKey.fromMasterSeed(mnemonicToSeedSync(MN));
+  assert.deepEqual(p.accounts.find(a => a.chain === 'btc-ms'), {
+    chain: 'btc-ms', accountPath: "m/48'/0'/0'/2'", script: 'p2wsh',
+    xpub: root.derive("m/48'/0'/0'/2'").publicExtendedKey, derive: { receive: '0/*', change: '1/*' },
+  });
   // All four single-sig script types, each with its own account xpub.
   assert.deepEqual(btc.map(a => [a.script, a.accountPath]), [
     ['p2wpkh', "m/84'/0'/0'"], ['p2tr', "m/86'/0'/0'"], ['p2sh-p2wpkh', "m/49'/0'/0'"], ['p2pkh', "m/44'/0'/0'"]]);
@@ -86,7 +90,7 @@ test('The payload holds four BTC xpubs, EVM, TRON and the three Solana addresses
     assert.deepEqual(account, { chain: 'btc', accountPath: account.accountPath, script: account.script,
       xpub: root.derive(account.accountPath).publicExtendedKey, derive: { receive: '0/*', change: '1/*' } });
   }
-  // The m/48' multisig profiles stay out: they need a coordinator and threshold.
+  // A cosigner must never appear in the standalone BTC accounts.
   assert.equal(btc.filter(a => a.accountPath.startsWith("m/48'")).length, 0);
   assert.deepEqual(evm, { chain: 'evm', accountPath: "m/44'/60'/0'", xpub: root.derive("m/44'/60'/0'").publicExtendedKey, derive: '0/*' });
   assert.deepEqual(tron, { chain: 'tron', accountPath: "m/44'/195'/0'", xpub: root.derive("m/44'/195'/0'").publicExtendedKey, derive: '0/*' });
@@ -97,7 +101,7 @@ test('The payload holds four BTC xpubs, EVM, TRON and the three Solana addresses
     { index: 0, profile: 'standard', path: "m/44'/501'/0'/0'", address: solanaAddress("m/44'/501'/0'/0'") },
     { index: 1, profile: 'trust', path: "m/44'/501'/0'", address: solanaAddress("m/44'/501'/0'") },
     { index: 2, profile: 'legacy', path: "m/44'/501'", address: solanaAddress("m/44'/501'") }] });
-  assert.equal(p.accounts.filter(a => a.xpub).length, 6);
+  assert.equal(p.accounts.filter(a => a.xpub).length, 7);
   const text = JSON.stringify(p);
   assert.ok(!text.includes('xprv'));
   for (const other of ["m/44'/501'/1'/0'", "m/44'/501'/2'/0'"]) assert.ok(!text.includes(other), other);
@@ -121,8 +125,23 @@ test('Decoder ignores unknown fields but refuses other versions, protocols and n
     return new UREncoder(new UR(Buffer.concat([head, payload]), 'bytes'), 400).encodeWhole();
   };
   const base = object();
+  const cosigner = base.accounts.find(a => a.chain === 'btc-ms');
+  const legacy = base.accounts.filter(a => a.chain !== 'btc-ms');
+  const decodeAccounts = accounts => decodeWalletPairing({ frames: wrap(canonicalCBOR({ ...base, accounts })) });
+  assert.deepEqual(decodeAccounts(legacy).accounts, legacy);
+  assert.throws(() => decodeAccounts([...base.accounts, cosigner]), /BIP48/);
+  for (const bad of [{ xpub: undefined }, { xpub: legacy[0].xpub }, { accountPath: "m/48'/0'/0'/1'" },
+                     { script: 'p2wpkh' }, { derive: { receive: '1/*', change: '0/*' } }]) {
+    assert.throws(() => decodeAccounts([...legacy, { ...cosigner, ...bad }]), /BIP48/);
+  }
+  // KH authenticates a fixed BIP44 message, not the BIP48 cosigner.
+  const other = HDKey.fromMasterSeed(mnemonicToSeedSync(MN, 'test-b')).derive("m/48'/0'/0'/2'").publicExtendedKey;
+  const replaced = decodeAccounts([{ ...cosigner, xpub: other }, ...legacy]);
+  assert.equal(replaced.accounts.find(a => a.chain === 'btc-ms').xpub, other);
+  assert.equal(replaced.khSig, base.khSig);
+  assert.notEqual(other, cosigner.xpub);
   const extra = decodeWalletPairing({ frames: wrap(canonicalCBOR({ ...base, futureField: 'ignored', accounts: base.accounts.map(a => ({ ...a, label: 'x' })) })) });
-  assert.equal(extra.accounts.length, 7);
+  assert.equal(extra.accounts.length, 8);
   // Unknown fields of every CBOR type are ignored (draft §10 rule 14), including a key named "tag".
   const encodedBase = canonicalCBOR(base);
   const withUnknown = raw => { // append a canonical key/value pair to the top-level map
@@ -132,7 +151,7 @@ test('Decoder ignores unknown fields but refuses other versions, protocols and n
     return Buffer.concat([Buffer.from([0xa0 | (count + 1)]), encodedBase.subarray(1), keyBytes, raw]);
   };
   for (const [name, raw] of [['null', 'f6'], ['bytes', '4101'], ['negative', '20'], ['float16', 'f93c00'], ['tag', 'c16161'], ['big uint', '1b0000000100000000']]) {
-    assert.equal(decodeWalletPairing({ frames: wrap(withUnknown(Buffer.from(raw, 'hex'))) }).accounts.length, 7, name);
+    assert.equal(decodeWalletPairing({ frames: wrap(withUnknown(Buffer.from(raw, 'hex'))) }).accounts.length, 8, name);
   }
   assert.equal(decodeWalletPairing({ frames: wrap(canonicalCBOR({ ...base, tag: 'not a CBOR tag' })) }).protocol, 'bittool-signer-wallet');
   // Duplicate or out-of-order keys, indefinite lengths and trailing bytes are not canonical.

@@ -10,16 +10,13 @@ import { p2pkh } from '@scure/btc-signer';
 import { validatePublicIndex, derivePublicKeyAt, BITCOIN_PROFILES, SOLANA_PROFILES } from './src/public-index.js';
 import { KH_V2_ACCOUNT_PATH, KH_V2_AUTH_INDEX, KH_V2_PATH, khV2PublicIdentity, khV2SignatureBytes, requireKhV2, verifyKhV2 } from './src/kh2.js';
 import { requestHash as hashRequest } from './src/util.js';
-import { psbtSummary } from './src/bitcoin.js';
+import { missingPreviousTransaction, psbtSummary } from './src/bitcoin.js';
 import { Inflate } from 'fflate';
 
-export const QR_LIMITS = Object.freeze({ payloadBytes: 131072, frames: 2048, frameChars: 4300, retainedChars: 1048576 });
-// Only controlled, payload-free diagnostics may cross the native dispatch boundary.
-export class ProtocolError extends Error {
-  constructor(message) { super(message); this.name = 'ProtocolError'; this.code = 'QR_PROTOCOL'; }
-}
-const fail = message => { throw new ProtocolError(message); };
-const ensure = (condition, message) => { if (!condition) fail(message); };
+import { QR_LIMITS, ProtocolError, fail, ensure, parseProtocolJSON } from './src/protocol-json.js';
+export { QR_LIMITS, ProtocolError, parseProtocolJSON };
+import { multisigAccount } from './src/bitcoin-change.js';
+
 const hex = (value, length) => {
   ensure(typeof value === 'string', 'Expected hexadecimal string');
   const text = value.replace(/^0x/, '');
@@ -109,53 +106,6 @@ function writeCBOR(value) {
   if (value && value.tag !== undefined) return Buffer.concat([head(6, value.tag), writeCBOR(value.value)]);
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff) return head(0, value);
   fail('Unsupported response CBOR value');
-}
-
-// A small strict JSON parser protects values that would otherwise be silently
-// overwritten (duplicate keys) or rounded before transaction review.
-export function parseProtocolJSON(text, maxBytes = QR_LIMITS.payloadBytes) {
-  ensure(Number.isInteger(maxBytes) && maxBytes > 0 && maxBytes <= QR_LIMITS.retainedChars, 'Invalid JSON size limit');
-  ensure(typeof text === 'string' && Buffer.byteLength(text) <= maxBytes, 'JSON payload too large');
-  let p = 0, count = 0;
-  const space = () => { while (/\s/.test(text[p] || '') && p < text.length) p++; };
-  const string = () => {
-    const start = p++; let escaped = false;
-    while (p < text.length) {
-      const c = text[p++];
-      if (c === '"' && !escaped) return JSON.parse(text.slice(start, p));
-      if (c === '\\' && !escaped) escaped = true; else escaped = false;
-    }
-    fail('Unterminated JSON string');
-  };
-  const value = depth => {
-    ensure(depth <= 32 && ++count <= 20000, 'JSON complexity limit exceeded'); space();
-    if (text[p] === '"') return string();
-    if (text[p] === '{') {
-      p++; const result = Object.create(null); const keys = new Set(); space();
-      if (text[p] === '}') { p++; return result; }
-      while (p < text.length) {
-        space(); ensure(text[p] === '"', 'Invalid JSON object key'); const key = string();
-        ensure(!keys.has(key), 'Duplicate JSON key'); keys.add(key); space();
-        ensure(text[p++] === ':', 'Invalid JSON object'); result[key] = value(depth + 1); space();
-        const end = text[p++]; if (end === '}') return result; ensure(end === ',', 'Invalid JSON object');
-      }
-    }
-    if (text[p] === '[') {
-      p++; const result = []; space(); if (text[p] === ']') { p++; return result; }
-      while (p < text.length) {
-        result.push(value(depth + 1)); space(); const end = text[p++];
-        if (end === ']') return result; ensure(end === ',', 'Invalid JSON array');
-      }
-    }
-    for (const [literal, result] of [['true', true], ['false', false], ['null', null]]) {
-      if (text.startsWith(literal, p)) { p += literal.length; return result; }
-    }
-    const match = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(text.slice(p));
-    ensure(match, 'Invalid JSON value'); p += match[0].length; const result = Number(match[0]);
-    ensure(Number.isFinite(result) && (!Number.isInteger(result) || Number.isSafeInteger(result)), 'Unsafe JSON number; encode large integers as strings');
-    return result;
-  };
-  const result = value(0); space(); ensure(p === text.length, 'Trailing JSON data'); return result;
 }
 
 function pathFromCBOR(value) {
@@ -282,7 +232,10 @@ const SIGNING_UR_TYPES = ['crypto-psbt', 'psbt', 'eth-sign-request', 'sol-sign-r
 /** Incremental QR assembly: each frame is validated once as it arrives. Animated
  * codes therefore cost O(frames) in total instead of re-decoding every frame. */
 export class QRCollector {
-  constructor() { this.frames = new Set(); this.retained = 0; this.kind = undefined; this.result = undefined; }
+  constructor({ previousTx = false } = {}) {
+    this.previousTx = previousTx;
+    this.frames = new Set(); this.retained = 0; this.kind = undefined; this.result = undefined;
+  }
   add(input) {
     ensure(typeof input === 'string' && input.length > 0 && input.length <= QR_LIMITS.frameChars, 'QR frame size exceeds limits');
     const frame = input.trim();
@@ -300,6 +253,7 @@ export class QRCollector {
     return this.status();
   }
   status() {
+    if (this.result && this.previousTx) return { complete: true, progress: 1, transaction: this.result };
     if (this.result) return { complete: true, progress: 1, request: this.result };
     if (this.kind === 'bbqr') return { complete: false, progress: this.bbqr ? this.bbqr.fragments.size / this.bbqr.count : 0 };
     if (this.kind === 'ur' && this.decoder) return { complete: false, progress: Math.min(0.99, this.decoder.estimatedPercentComplete()) };
@@ -307,6 +261,10 @@ export class QRCollector {
   }
   #addStatic(frame) {
     ensure(this.frames.size === 1, 'Multiple unrelated QR payloads');
+    if (this.previousTx) {
+      this.result = checkSize(hex(frame));
+      return;
+    }
     ensure(frame.startsWith('cHNidP') || /^70736274ff/i.test(frame), 'Unsupported signing QR format');
     const data = frame.startsWith('cHNidP') ? b64(frame) : hex(frame); checkSize(data);
     ensure(data.subarray(0, 5).toString('hex') === '70736274ff', 'Invalid PSBT magic');
@@ -315,7 +273,7 @@ export class QRCollector {
   #addUR(frame) {
     const [type, parts] = URDecoder.parse(frame);
     ensure(!this.urType || this.urType === type, 'Mixed UR types');
-    ensure(SIGNING_UR_TYPES.includes(type), 'Unsupported signing UR type');
+    ensure(this.previousTx ? type === 'bytes' : SIGNING_UR_TYPES.includes(type), 'Unsupported signing UR type');
     this.urType = type;
     ensure(parts.length === 1 || parts.length === 2, 'Invalid UR frame');
     if (parts.length === 2) {
@@ -337,12 +295,15 @@ export class QRCollector {
     this.decoder ??= new URDecoder();
     this.decoder.receivePart(frame);
     ensure(!this.decoder.isError(), 'UR checksum failure');
-    if (this.decoder.isComplete()) this.result = requestFromUR(this.decoder.resultUR());
+    if (this.decoder.isComplete()) {
+      const ur = this.decoder.resultUR();
+      this.result = this.previousTx ? checkSize(bytes(readCBOR(ur.cbor), 'transaction')) : requestFromUR(ur);
+    }
   }
   #addBBQR(frame) {
-    const match = /^B\$([H2Z])P([0-9A-Z]{2})([0-9A-Z]{2})([0-9A-Z]+)$/.exec(frame);
-    ensure(match, 'Unsupported BBQR header, file type, or alphabet');
-    const [, enc, total, index, body] = match; const n = parseInt(total, 36), i = parseInt(index, 36);
+    const match = /^B\$([H2Z])([PT])([0-9A-Z]{2})([0-9A-Z]{2})([0-9A-Z]+)$/.exec(frame);
+    ensure(match && match[2] === (this.previousTx ? 'T' : 'P'), 'Unsupported BBQR header, file type, or alphabet');
+    const [, enc, , total, index, body] = match; const n = parseInt(total, 36), i = parseInt(index, 36);
     ensure(n > 0 && n <= 1295 && i < n, 'Invalid BBQR fragment index');
     const state = this.bbqr ??= { header: frame.slice(0, 6), encoding: enc, count: n, fragments: new Map() };
     ensure(state.header === frame.slice(0, 6), 'Mixed BBQR encodings or counts');
@@ -357,9 +318,51 @@ export class QRCollector {
     const encoded = Array.from({ length: n }, (_, k) => state.fragments.get(k)).join('');
     let data = checkSize(enc === 'H' ? hex(encoded) : Buffer.from(base32nopad.decode(encoded)));
     if (enc === 'Z') data = inflateBounded(data);
+    if (this.previousTx) { this.result = data; return; }
     ensure(data.subarray(0, 5).toString('hex') === '70736274ff', 'BBQR PSBT magic mismatch');
     this.result = { chain: 'bitcoin', psbt: data.toString('base64'), transport: { type: 'bbqr-psbt', encoding: enc, payloadEncoding: 'psbt', payloadBytes: data.toString('hex') } };
   }
+}
+
+// Only an interactive camera session can ask for a second QR. Batch decodes,
+// saved records, signing requests and pairing never accept a raw transaction.
+export class SigningScan {
+  collector = new QRCollector();
+  add(frame) {
+    if (this.done) return this.done;
+    if (!this.pending) {
+      const scan = this.collector.add(frame);
+      if (!scan.complete || scan.request.chain !== 'bitcoin') return scan;
+      const request = scan.request;
+      let missing;
+      try { missing = missingPreviousTransaction(b64(request.psbt)); }
+      catch { return scan; } // Leave malformed or unsupported requests to normal review.
+      if (!missing) return scan;
+      validateRequestTransport(request);
+      this.pending = { missing, transport: request.transport };
+      this.collector = new QRCollector({ previousTx: true });
+      return this.waiting(0);
+    }
+    // The first animated code may still be in view as the user switches.
+    if (/^(ur:(crypto-)?psbt\/|B\$[H2Z]P|cHNidP|70736274ff)/i.test(frame)) return this.waiting(this.collector.status().progress);
+    const { missing, transport } = this.pending;
+    let full;
+    try {
+      const parent = this.collector.add(frame);
+      if (!parent.complete) return this.waiting(parent.progress);
+      full = Buffer.from(missing.complete(parent.transaction));
+    } catch {
+      fail('Cannot verify the previous transaction. Scan the PSBT again or import the full PSBT file.');
+    }
+    // Bind review, the plan, signatures and history to the same completed PSBT.
+    const payload = checkSize(transport.payloadEncoding === 'cbor' ? writeCBOR(full) : full);
+    const request = { chain: 'bitcoin', psbt: full.toString('base64'), transport: { ...transport, payloadBytes: payload.toString('hex') } };
+    validateRequestTransport(request);
+    this.pending = undefined;
+    this.done = { complete: true, progress: 1, request };
+    return this.done;
+  }
+  waiting(progress) { return { complete: false, progress, previousTxid: this.pending.missing.txid }; }
 }
 
 export function decodeQR({ frames }) {
@@ -424,6 +427,30 @@ function responseQR({ request, result, fragmentLength }) {
 export function encodeResponse(input) {
   const qr = responseQR(input);
   return { ...qr, ...describeQR(qr) };
+}
+
+// Re-encode public output only. Always start with the unmodified result or
+// receipt. Neither a wallet, a signing plan nor a private key is involved.
+export function reframePSBT({ frames, fragmentLength }) {
+  ensure([90, 180].includes(fragmentLength), 'Invalid QR fragment length');
+  ensure(Array.isArray(frames) && frames.length > 0 && frames.length <= QR_LIMITS.frames, 'Invalid QR frame count');
+  const collector = new QRCollector();
+  let scan;
+  for (const frame of frames) {
+    // An exported frame list has exactly one payload and no trailing frames.
+    ensure(!scan?.complete, 'Multiple unrelated QR payloads');
+    scan = collector.add(frame);
+  }
+  const { complete, request } = scan;
+  ensure(complete && request.chain === 'bitcoin', 'Invalid PSBT magic');
+  const { type, encoding } = request.transport;
+  const qr = encodeQR({
+    type: type === 'psbt-base64' || type === 'psbt-hex' ? 'crypto-psbt' : type,
+    bbqrEncoding: encoding === 'H' ? 'H' : '2', payload: request.psbt, encoding: 'base64', fragmentLength,
+  });
+  const view = describePSBTQR(qr);
+  ensure(view.payload.psbt_base64 === request.psbt, 'The PSBT QR code does not decode to its own type');
+  return { ...qr, ...view };
 }
 
 // Developer payload view: what a QR code actually encodes, read back from the
@@ -640,9 +667,7 @@ export function canonicalCBOR(value) {
 
 /** The single-signature Bitcoin script types the pairing exports, in the order a
  * wallet should offer them: Native SegWit, Taproot, Nested SegWit and Legacy.
- * The two `m/48'` multisig profiles are deliberately left out — a multisig
- * wallet needs every cosigner key and a threshold, which the cosigner export
- * (Connect › Coin Level) carries instead. */
+ * The BIP48 cosigner is a separate btc-ms entry without a receive address. */
 const PAIRING_BTC_SCRIPTS = Object.freeze([
   ['native', 'p2wpkh'], ['taproot', 'p2tr'], ['nested', 'p2sh-p2wpkh'], ['legacy', 'p2pkh'],
 ]);
@@ -650,15 +675,16 @@ const PAIRING_BTC_SCRIPTS = Object.freeze([
 /** The logical wallet-level pairing object for one wallet's validated public index.
  * BitTool Signer exports one form, in the draft's `full` layout: an account-level
  * xpub for each of the four single-sig Bitcoin script types, for EVM and for TRON,
- * and the three Solana addresses (Ed25519 derivation is hardened, so Solana has no
- * xpub and each profile has to be sent as its own address). */
+ * the three Solana addresses and one native P2WSH cosigner account. */
 export function walletPairingObject(cache, { khSig, khEpoch = 1 } = {}) {
   const btcNodes = PAIRING_BTC_SCRIPTS.map(([profile, script]) => {
     const node = cache.bitcoinPublicNodes.find(item => item.scriptProfile === profile);
     ensure(node, 'Missing Bitcoin account for ' + profile);
     return { node, script };
   });
-  for (const [chain, node] of [...btcNodes.map(({ node }) => ['bitcoin', node]),
+  const cosigner = cache.bitcoinPublicNodes.find(node => node.scriptProfile === 'multisig-native');
+  ensure(cosigner, 'Missing Bitcoin account for ' + 'multisig-native');
+  for (const [chain, node] of [...btcNodes.map(({ node }) => ['bitcoin', node]), ['bitcoin', cosigner],
                                ['evm', cache.evmAccountNode], ['tron', cache.tronAccountNode]])
     derivePublicKeyAt(cache, chain, node.originPath + '/0/0'); // verifies each node against its xpub
   // One entry per Solana profile, because the three paths give three different
@@ -671,6 +697,8 @@ export function walletPairingObject(cache, { khSig, khEpoch = 1 } = {}) {
     { chain: 'evm', accountPath: cache.evmAccountNode.originPath, xpub: cache.evmAccountNode.xpub, derive: '0/*' },
     { chain: 'tron', accountPath: cache.tronAccountNode.originPath, xpub: cache.tronAccountNode.xpub, derive: '0/*' },
     { chain: 'sol', profile: 'bip44-solana', accounts: sol },
+    { chain: 'btc-ms', accountPath: cosigner.originPath, script: 'p2wsh',
+      xpub: cosigner.xpub, derive: { receive: '0/*', change: '1/*' } },
   ];
   // The identity signature is checked against this wallet's own public keys before
   // it goes into a payload: an exported code never claims an identity the keys
@@ -682,7 +710,7 @@ export function walletPairingObject(cache, { khSig, khEpoch = 1 } = {}) {
     masterFingerprint: cache.masterFingerprint.toLowerCase(), khEpoch, khSig, accounts };
 }
 
-/** The fragment size for the pairing's animated QR. Four Bitcoin xpubs, EVM,
+/** The fragment size for the pairing's animated QR. Five Bitcoin xpubs, EVM,
  * TRON and three Solana addresses no longer fit one comfortably scanned code,
  * so the payload is split into a multi-part `ur:bytes` sequence the receiving
  * wallet reassembles. 400 bytes keeps each frame well inside an easy QR
@@ -809,6 +837,15 @@ export function decodeWalletPairing({ frames }) {
   ensure(object.version === WALLET_PAIRING_VERSION, 'Unsupported wallet pairing version');
   ensure(object.mode === 'simple' || object.mode === 'full', 'Unsupported wallet pairing mode');
   ensure(Array.isArray(object.accounts), 'Wallet pairing has no accounts');
+  // Older v2 codes omit the cosigner. Never choose between conflicting keys.
+  const cosigners = object.accounts.filter(a => a?.chain === 'btc-ms');
+  ensure(cosigners.length <= 1, 'Invalid BIP48 multisig account key.');
+  if (cosigners.length) {
+    const { accountPath, script, xpub, derive } = cosigners[0];
+    ensure(accountPath === BITCOIN_PROFILES['multisig-native'] && script === 'p2wsh' &&
+           derive?.receive === '0/*' && derive?.change === '1/*' &&
+           multisigAccount(xpub).publicExtendedKey === xpub, 'Invalid BIP48 multisig account key.');
+  }
   // A v2 code without a usable signature is refused outright rather than treated
   // as a weaker pairing: the receiving wallet has nothing to register with.
   ensure(Number.isSafeInteger(object.khEpoch) && object.khEpoch >= 1, 'Wallet pairing has no identity epoch');

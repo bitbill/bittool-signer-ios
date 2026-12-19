@@ -90,6 +90,11 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     static func current(_ stored: String) -> AppLanguage { AppLanguage(rawValue: stored) ?? .system }
 }
 
+extension EnvironmentValues {
+    // UIKit-backed alerts can resolve text outside SwiftUI's locale environment.
+    @Entry var appTextBundle: Bundle = .main
+}
+
 /// Applies the chosen language to a view tree: the locale decides which strings
 /// SwiftUI looks up, the layout direction decides which way the interface runs.
 struct LanguageEnvironment: ViewModifier {
@@ -98,6 +103,7 @@ struct LanguageEnvironment: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.locale, language.locale ?? Locale.autoupdatingCurrent)
+            .environment(\.appTextBundle, language.bundle ?? .main)
             .environment(\.layoutDirection, language.layoutDirection ?? systemDirection)
             // Navigation titles and toolbar text are resolved once and cached, so
             // a change of language rebuilds the tree. It returns to the first tab,
@@ -119,6 +125,10 @@ extension View {
 /// the language picker sets; a string built in the model layer has no
 /// environment, so it reads the chosen language's bundle itself.
 enum AppText {
+    static func byteCount(_ count: Int) -> String {
+        String(localized: "\(count.formatted()) bytes", bundle: bundle)
+    }
+
     /// The bundle for the language chosen in Settings, or the main bundle when
     /// the app follows the system.
     static var bundle: Bundle {

@@ -20,6 +20,231 @@ final class BitToolSignerUITests: XCTestCase {
     // MARK: - Welcome and setup
 
     @MainActor
+    func testDiceAndNetworkWarning() throws {
+        let app = launch(connected: true)
+        XCTAssertTrue(app.descendants(matching: .any)["network.banner"].firstMatch.waitForExistence(timeout: 5))
+        openSetup(.create, in: app)
+        let alert = app.alerts["Network connection detected"]
+        XCTAssertTrue(app.buttons["setup.create"].label.contains("Random (Recommended)"))
+        XCTAssertTrue(app.buttons["setup.dice"].label.contains("Physical Dice (Advanced)"))
+        tap(app.buttons["setup.learnMore"], in: app)
+        XCTAssertTrue(app.navigationBars["How Your Phrase Is Generated"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "secure random number generator in iOS", in: app).exists)
+        let diceInfo = element(containing: "SHA-256", in: app)
+        XCTAssertTrue(scrollToExistence(diceInfo, in: app))
+        XCTAssertTrue(scrollToExistence(element(containing: "Your own rolls supply all the randomness", in: app), in: app))
+        tap(app.buttons["Done"], in: app)
+        XCTAssertFalse(alert.exists)
+        tap(app.buttons["setup.create"], in: app)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["recovery.reveal"].exists)
+        tap(app.buttons["setup.dice"], in: app)
+        let count = app.staticTexts["dice.progress"]
+        let target = app.staticTexts["dice.guide.target"]
+        let start = app.buttons["dice.guide.start"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.label, "99 rolls in total")
+        XCTAssertFalse(count.exists || app.buttons["dice.face.1"].exists || app.buttons["dice.create"].exists)
+        tap(app.buttons["dice.guide.replay"], in: app)
+        tap(start, in: app)
+        XCTAssertFalse(start.exists)
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.label, "0 / 99")
+        app.buttons["dice.face.2"].tap()
+        XCTAssertFalse(app.staticTexts["dice.digits"].exists)
+        app.buttons["dice.review"].tap()
+        XCTAssertEqual(app.staticTexts["dice.digits"].label, "2")
+        tap(app.buttons["dice.guide.open"], in: app)
+        let resume = app.buttons["dice.guide.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.staticTexts["dice.digits"].exists)
+        tap(app.buttons["dice.guide.replay"], in: app)
+        tap(resume, in: app)
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(count.label, "1 / 99")
+        XCTAssertFalse(app.staticTexts["dice.digits"].exists)
+        tap(app.buttons["dice.review"], in: app)
+        XCTAssertEqual(app.staticTexts["dice.digits"].label, "2")
+        app.buttons["dice.undo"].tap()
+        XCTAssertEqual(count.label, "0 / 99")
+        app.buttons["dice.face.3"].tap()
+        tap(app.buttons["dice.review"], in: app)
+        XCTAssertTrue(app.staticTexts["dice.digits"].exists)
+        backgroundAndReactivate(app)
+        XCTAssertEqual(count.label, "1 / 99")
+        XCTAssertFalse(app.staticTexts["dice.digits"].exists)
+        tap(app.buttons["dice.review"], in: app)
+        XCTAssertEqual(app.staticTexts["dice.digits"].label, "3")
+        // Let the app-switcher privacy window finish dismissing before tapping Back.
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        goBack(in: app)
+        XCTAssertTrue(app.buttons["setup.dice"].waitForExistence(timeout: 5))
+        app.buttons["12 words"].tap()
+        tap(app.buttons["setup.dice"], in: app)
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.label, "50 rolls in total")
+        tap(start, in: app)
+        // safeAreaBar can briefly expose a second, redacted button while resuming.
+        let create = app.buttons.matching(identifier: "dice.create").matching(
+            NSPredicate(format: "label == %@", "Create Recovery Phrase")
+        ).firstMatch
+        let confirmPhysical = app.buttons["dice.confirmPhysical"]
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.label, "0 / 50")
+        for i in 0..<49 { app.buttons["dice.face.\(i % 6 + 1)"].tap() }
+        XCTAssertFalse(create.isEnabled)
+        XCTAssertFalse(confirmPhysical.exists)
+        app.buttons["dice.face.2"].tap()
+        XCTAssertTrue(confirmPhysical.waitForExistence(timeout: 3))
+        XCTAssertFalse(create.isEnabled)
+        confirmPhysical.tap()
+        XCTAssertTrue(create.isEnabled)
+        tap(app.buttons["dice.undo"], in: app)
+        XCTAssertFalse(confirmPhysical.exists)
+        tap(app.buttons["dice.face.2"], in: app)
+        XCTAssertFalse(create.isEnabled)
+        confirmPhysical.tap()
+        XCTAssertTrue(create.isEnabled)
+        backgroundAndReactivate(app)
+        XCTAssertTrue(confirmPhysical.firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(count.label, "50 / 50")
+        XCTAssertFalse(create.isEnabled)
+        tap(confirmPhysical, in: app)
+        XCTAssertTrue(create.isEnabled)
+        create.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertEqual(count.label, "50 / 50")
+        create.tap()
+        alert.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["recovery.reveal"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["backup.continue"].isEnabled)
+        let words = revealWords(in: app)
+        XCTAssertEqual(words.first, "unveil")
+        backgroundAndReactivate(app)
+        assertStep(2, of: 4, in: app)
+        XCTAssertTrue(app.buttons["recovery.reveal"].waitForExistence(timeout: 5))
+        XCTAssertTrue(revealWords(in: app) == words)
+        tap(app.buttons["backup.continue"], in: app)
+        assertStep(3, of: 4, in: app)
+        let blanks = blankPositions(in: app)
+        let chips = chipLabels(in: app)
+        let first = try XCTUnwrap(blanks.first)
+        fill([first], words: words, in: app)
+        backgroundAndReactivate(app)
+        assertStep(3, of: 4, in: app)
+        XCTAssertEqual(blankPositions(in: app), blanks)
+        XCTAssertTrue(chipLabels(in: app) == chips)
+        assertBlanksEmpty(blanks, in: app)
+        tap(app.buttons["verification.showPhrase"], in: app)
+        XCTAssertTrue(revealWords(in: app) == words)
+    }
+
+    @MainActor
+    func testCompletedDiceEntrySurvivesBackground() throws {
+        let app = launch()
+        openSetup(.create, in: app)
+        tap(app.buttons["setup.dice"], in: app)
+        tap(app.buttons["dice.guide.start"], in: app)
+        // Public SeedSigner test vector. Never use actual wallet data.
+        let vector = "655152231316521321611331544441236164664431121534415633526456254462245546236542364246312613322234612"
+        for face in vector { app.buttons["dice.face.\(face)"].tap() }
+        let count = app.staticTexts["dice.progress"]
+        let review = app.buttons["dice.review"]
+        let digits = app.staticTexts["dice.digits"]
+        // safeAreaBar can briefly expose a second, redacted button while resuming.
+        let create = app.buttons.matching(identifier: "dice.create").matching(
+            NSPredicate(format: "label == %@", "Create Recovery Phrase")
+        ).firstMatch
+        XCTAssertEqual(count.label, "99 / 99")
+        XCTAssertTrue(create.isEnabled)
+        tap(review, in: app)
+        XCTAssertTrue(digits.waitForExistence(timeout: 5))
+        XCTAssertTrue(digits.label.replacingOccurrences(of: " ", with: "") == vector)
+        backgroundAndReactivate(app, minimumDuration: 125)
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(count.label, "99 / 99")
+        XCTAssertFalse(digits.exists)
+        XCTAssertTrue(create.isEnabled)
+        tap(review, in: app)
+        XCTAssertTrue(digits.waitForExistence(timeout: 5))
+        XCTAssertTrue(digits.label.replacingOccurrences(of: " ", with: "") == vector)
+        tap(create, in: app)
+        assertStep(2, of: 4, in: app)
+        XCTAssertTrue(app.buttons["recovery.reveal"].exists)
+    }
+
+    @MainActor
+    func testPassphraseVisibilityResetsOnBackground() throws {
+        let app = launch()
+        openSetup(.create, in: app)
+        scrollClear(of: app.buttons["setup.create"], app.switches["setup.usePassphrase"], in: app)
+        setSwitch(app.switches["setup.usePassphrase"], on: true, in: app)
+        let field = app.secureTextFields["BIP39 passphrase"]
+        let reveal = app.buttons["BIP39 passphrase.reveal"]
+        scrollClear(of: app.buttons["setup.create"], field, in: app)
+        typeWhenFocused("Demo-Only", into: field, in: app)
+        tap(reveal, in: app)
+        XCTAssertTrue(app.textFields["BIP39 passphrase"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["BIP39 passphrase"].value as? String == "Demo-Only")
+        XCTAssertTrue(app.secureTextFields["Confirm passphrase"].exists)
+        backgroundAndReactivate(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        tap(reveal, in: app)
+        XCTAssertTrue(app.textFields["BIP39 passphrase"].value as? String == "Demo-Only")
+    }
+
+    @MainActor
+    func testOnlineImportConfirmation() throws {
+        let app = launch(connected: true)
+        openSetup(.restore, in: app)
+        let alert = app.alerts["Network connection detected"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        openSetup(.restore, in: app)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Continue"].tap()
+        let input = app.textViews["recovery.input.visible"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText(publicRecoveryPhrase)
+        // The same confirmation covers validation, but expires on background.
+        tap(app.buttons["setup.import"], in: app)
+        assertStep(2, of: 2, in: app)
+        backgroundAndReactivate(app)
+        type(fixturePassword, into: app.secureTextFields["Wallet password"])
+        type(fixturePassword, into: app.secureTextFields["Confirm password"])
+        tap(app.buttons["setup.finish"], in: app)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["setup.finish"].exists)
+    }
+
+    @MainActor
+    func testOnlineSigningConfirmation() throws {
+        let app = launch(fixtures: 1, connected: true)
+        app.tabBars.buttons["Scan"].tap()
+        tap(app.buttons["signing.paste"], in: app)
+        typePayload(publicSigningRequest, into: app.textViews["signing.payload"], in: app)
+        tap(app.buttons["signing.decode"], in: app)
+        let sign = app.buttons["signing.authorize"]
+        XCTAssertTrue(sign.waitForExistence(timeout: 20))
+        app.buttons["signing.risk"].tap()
+        sign.tap()
+        type(fixturePassword, into: app.secureTextFields["Wallet password"])
+        let alert = app.alerts["Network connection detected"]
+        app.buttons["authorize.sign"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertFalse(app.staticTexts["signature.title"].exists)
+        app.buttons["authorize.sign"].tap()
+        alert.buttons["Continue"].tap()
+        XCTAssertTrue(app.staticTexts["signature.title"].waitForExistence(timeout: 30))
+    }
+
+    @MainActor
     func testOnboardingKeepsImportIntentAndIsShownOnce() throws {
         let app = launch()
         XCTAssertFalse(app.tabBars.firstMatch.exists, "No tabs before the first wallet exists.")
@@ -144,6 +369,8 @@ final class BitToolSignerUITests: XCTestCase {
         let kind = app.descendants(matching: .any)["detail.backupKind"].firstMatch
         XCTAssertTrue(kind.exists, "The backup kind sits under the Security heading")
         XCTAssertTrue(kind.label.hasPrefix("SLIP-39") && kind.label.contains("With a passphrase"), kind.label)
+        XCTAssertFalse(kind.label.contains("System RNG"), kind.label)
+        XCTAssertFalse(kind.label.contains("Physical Dice"), kind.label)
         attach(app, "SLIP-39 wallet page")
         // Its phrase page: the SLIP-39 note, no recovery cards, and tips without them.
         tap(show, in: app)
@@ -183,6 +410,7 @@ final class BitToolSignerUITests: XCTestCase {
         let words = revealWords(in: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "Tap to Reveal shows the words directly, without a confirmation.")
         XCTAssertTrue(written.isEnabled)
+        scrollClear(of: written, app.buttons["recovery.hide"], in: app)
         tap(app.buttons["recovery.hide"], in: app)
         XCTAssertTrue(reveal.waitForExistence(timeout: 3))
         XCTAssertFalse(firstWord.exists)
@@ -231,16 +459,30 @@ final class BitToolSignerUITests: XCTestCase {
         assertStep(4, of: 4, in: app)
         let password = app.secureTextFields["Wallet password"]
         let confirmation = app.secureTextFields["Confirm password"]
-        type("UiTest-Backup8!", into: password)
-        type("UiTest-Backup8!", into: confirmation)
+        // Next and Done also work when a compact screen's keyboard covers confirmation.
+        type("UiTest-Backup8!\n", into: password)
+        confirmation.typeText("UiTest-Backup8!\n")
         XCTAssertTrue(app.buttons["setup.finish"].isEnabled)
+        let showPassword = app.buttons["Wallet password.reveal"]
+        XCTAssertEqual(showPassword.label, "Show secret")
+        tap(showPassword, in: app)
+        XCTAssertTrue(app.textFields["Wallet password"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.textFields["Wallet password"].value as? String == "UiTest-Backup8!")
+        XCTAssertTrue(confirmation.exists)
+        XCTAssertEqual(showPassword.label, "Hide secret")
+        tap(showPassword, in: app)
+        XCTAssertTrue(password.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["setup.finish"].isEnabled)
+        tap(app.buttons["Confirm password.reveal"], in: app)
+        XCTAssertTrue(app.textFields["Confirm password"].waitForExistence(timeout: 3))
         backgroundAndReactivate(app)
         assertStep(4, of: 4, in: app)
         assertEmptySecureField(password, placeholder: "Wallet password")
         assertEmptySecureField(confirmation, placeholder: "Confirm password")
         XCTAssertFalse(app.buttons["setup.finish"].isEnabled)
-        type("UiTest-Backup8!", into: password)
-        type("UiTest-Backup8!", into: confirmation)
+        // Next and Done also work when a compact screen's keyboard covers confirmation.
+        type("UiTest-Backup8!\n", into: password)
+        confirmation.typeText("UiTest-Backup8!\n")
         tap(app.buttons["setup.finish"], in: app)
 
         XCTAssertTrue(app.staticTexts["Wallet Created"].waitForExistence(timeout: 60))
@@ -409,6 +651,45 @@ final class BitToolSignerUITests: XCTestCase {
     // MARK: - Signing
 
     @MainActor
+    func testSignedBitcoinQRControlsAndHistory() throws {
+        let app = launch(fixtures: 1)
+        app.tabBars.buttons["Scan"].tap()
+        tap(app.buttons["signing.paste"], in: app)
+        // Complete, synthetic PSBT for the first simulator wallet.
+        typePayload("cHNidP8BAFICAAAAAekP8Koj3Yg9KuehyjwZqkAWg+Oc9XIc9Mif9dK3rUrGAAAAAAD/////AbiCAQAAAAAAFgAUnJD5NOpR+g9lBBdwQ+CQjaaSmYMAAAAAAAEAUgIAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAAAAAAP////8BoIYBAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gAAAAABAR+ghgEAAAAAABYAFMDOvNbD08qMddxexi6+VTMO+RDiIgYDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAA=", into: app.textViews["signing.payload"], in: app)
+        tap(app.buttons["signing.decode"], in: app)
+        let sign = app.buttons["signing.authorize"]
+        XCTAssertTrue(sign.waitForExistence(timeout: 20))
+        if app.buttons["signing.risk"].exists { app.buttons["signing.risk"].tap() }
+        sign.tap()
+        type(fixturePassword, into: app.secureTextFields["Wallet password"])
+        app.buttons["authorize.sign"].tap()
+        XCTAssertTrue(app.staticTexts["signature.title"].waitForExistence(timeout: 30))
+        let format = app.buttons["signature.qr.format"]
+        let speed = app.buttons["signature.qr.speed"]
+        XCTAssertFalse(speed.exists)
+        tap(format, in: app)
+        app.buttons["Low-density QR"].tap()
+        XCTAssertTrue(speed.waitForExistence(timeout: 8))
+        tap(speed, in: app)
+        app.buttons["0.5×"].tap()
+        tap(app.buttons["Pause QR animation"], in: app)
+        XCTAssertTrue(app.buttons["Play QR animation"].waitForExistence(timeout: 3))
+        tap(format, in: app)
+        app.buttons["Original"].tap()
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5))
+        tap(app.buttons["signature.done"], in: app)
+        app.tabBars.buttons["Activity"].tap()
+        tap(app.buttons["activity.row"].firstMatch, in: app)
+        tap(app.buttons["activity.showQR"], in: app)
+        XCTAssertFalse(speed.exists)
+        tap(format, in: app)
+        app.buttons["Animated QR"].tap()
+        XCTAssertTrue(speed.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.secureTextFields["Wallet password"].exists)
+    }
+
+    @MainActor
     func testPastedRequestIsMatchedReviewedAndSignedWithPassword() throws {
         let app = launch(fixtures: 1)
         app.tabBars.buttons["Scan"].tap()
@@ -485,6 +766,10 @@ final class BitToolSignerUITests: XCTestCase {
         XCTAssertTrue(scrollToExistence(decoded, in: app), "The stored request decodes again.")
         decoded.tap()
         XCTAssertTrue(app.navigationBars["Signed Request"].waitForExistence(timeout: 10))
+        let warning = app.descendants(matching: .any).matching(identifier: "review.warning.0").firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.label.contains("Message signatures can authorize"), warning.label)
+        XCTAssertFalse(app.buttons["review.notes"].exists)
         XCTAssertTrue(element(containing: "Details", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(scrollToExistence(element(containing: "Derivation path", in: app), in: app))
         goBack(in: app)
@@ -524,6 +809,40 @@ final class BitToolSignerUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Review Request"].exists)
     }
 
+    /// A public fixture TRC20 transfer has a visible energy budget and four
+    /// background explanations. Opening them does not authorize a request.
+    @MainActor
+    func testTronReviewGroupsOfflineNotes() throws {
+        let app = launch(fixtures: 1)
+        app.tabBars.buttons["Scan"].tap()
+        tap(app.buttons["signing.paste"], in: app)
+        let payload = app.textViews["signing.payload"]
+        XCTAssertTrue(payload.waitForExistence(timeout: 3))
+        typePayload("UR:TRON-SIGN-REQUEST/OXAOHDTEBKAOAEADCPAYAEAEAEAEAEAEAEAEFZVTWKWKSAPAEEHTPLADAYCTBGPTADBKEHJYKKJOIHDMIOJLJLIOJZIHHSJOINJKDMIAJLJNDLJOJPJLJYJLIAJLJZDMGHJPINIOIOIHJPGUJNHSJPJYFXJLJTJYJPHSIAJYBGJYBKBZFPSPHKMEBYWZNSCKCKAMBGIHQZPEMUWDCTDIGETSLEBGBZFPOLBBYAAXRPZCKSASLNOXDWKSWPNSLBKTVAUETTFNCPFYPTAHNSRKAEAEAEAEAEAEAEAEAEAEAEAEBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYBYAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAEAERFHSGLJOLANBWNSAPAEEMHADLAOTSRFLAXADAATAADDYOYADLECSDWYKCSSRYKAEYKAEWKAEWKAHGOFPSPHKMEBYWZNSCKCKAMBGIHQZPEMUWDCTDIGETSLERTYLRHMT", into: payload, in: app)
+        tap(app.buttons["signing.decode"], in: app)
+
+        let sign = app.buttons["signing.authorize"]
+        XCTAssertTrue(sign.waitForExistence(timeout: 20))
+        XCTAssertTrue(sign.isEnabled)
+        XCTAssertTrue(element(containing: "Known public contract", in: app).exists)
+        XCTAssertTrue(element(containing: "150 TRX", in: app).exists)
+        XCTAssertFalse(app.buttons["signing.risk"].exists)
+        let notes = app.buttons["review.notes"]
+        XCTAssertTrue(notes.label.contains("Additional information") && notes.label.contains("4"), notes.label)
+        let explanation = element(containing: "The fee limit caps only", in: app)
+        XCTAssertFalse(explanation.exists)
+        attach(app, "TRON notes collapsed")
+        tap(notes, in: app)
+        XCTAssertTrue(explanation.waitForExistence(timeout: 4))
+        XCTAssertTrue(element(containing: "Owner permission ID 0", in: app).exists)
+        scrollReviewUp(in: app)
+        attach(app, "TRON notes expanded")
+        tap(notes, in: app)
+        XCTAssertTrue(explanation.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(sign.isEnabled)
+        app.buttons["signing.reject"].tap()
+    }
+
     /// A dApp approval names the spender when the bundled library knows it, and
     /// says so plainly when it does not. Nothing is fetched either way.
     @MainActor
@@ -542,6 +861,23 @@ final class BitToolSignerUITests: XCTestCase {
         XCTAssertTrue(notice.label.contains("Permit2") && notice.label.contains("Uniswap"),
                       "The notice names the deployment: \(notice.label)")
         XCTAssertTrue(notice.label.contains("Known public contract"), notice.label)
+        let critical = app.descendants(matching: .any).matching(identifier: "review.critical.0").firstMatch
+        XCTAssertTrue(critical.waitForExistence(timeout: 5))
+        XCTAssertTrue(critical.label.contains("UNLIMITED"), critical.label)
+        XCTAssertFalse(app.buttons["signing.authorize"].isEnabled)
+        let notes = app.buttons["review.notes"]
+        let risk = app.buttons["signing.risk"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 3))
+        XCTAssertTrue(risk.exists)
+        for _ in 0..<4 where notes.frame.maxY > risk.frame.minY - 10 { scrollReviewUp(in: app) }
+        XCTAssertLessThan(notes.frame.maxY, risk.frame.minY)
+        XCTAssertGreaterThan(notes.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        attach(app, "Known spender with unlimited approval")
+        tap(notes, in: app)
+        XCTAssertTrue(element(containing: "Contract identity, current permissions", in: app).waitForExistence(timeout: 4))
+        XCTAssertEqual(notes.value as? String, "Shown")
+        XCTAssertFalse(app.buttons["signing.authorize"].isEnabled)
+        XCTAssertTrue(critical.exists)
         XCTAssertTrue(scrollToExistence(element(containing: "Spender (known contract)", in: app), in: app),
                       "Details repeat the identification as a field.")
         XCTAssertFalse(element(containing: "not in the bundled list", in: app).exists,
@@ -558,6 +894,7 @@ final class BitToolSignerUITests: XCTestCase {
         let unlisted = app.descendants(matching: .any).matching(identifier: "review.contractNotice").firstMatch
         XCTAssertTrue(unlisted.waitForExistence(timeout: 20))
         XCTAssertTrue(unlisted.label.contains("Spender is not a known contract"), unlisted.label)
+        XCTAssertFalse(element(containing: "Contract identity, current permissions", in: app).exists)
         XCTAssertFalse(unlisted.label.contains("Permit2"), unlisted.label)
         XCTAssertTrue(scrollToExistence(element(containing: "not in the bundled list of known public contracts", in: app), in: app),
                       "The warning says what to check before signing.")
@@ -833,19 +1170,18 @@ final class BitToolSignerUITests: XCTestCase {
         // The password is asked for in its own prompt, after biometrics where the
         // device has them, and nothing is deleted until it is right.
         tap(submit, in: app)
-        let prompt = app.alerts["Wallet Password"]
+        let prompt = app.secureTextFields["delete.password"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 20), "Deleting asks for the wallet password.")
-        prompt.secureTextFields.firstMatch.tap()
-        prompt.secureTextFields.firstMatch.typeText("Wrong-Password1!")
-        prompt.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["delete.password.reveal"].exists)
+        type("Wrong-Password1!", into: prompt)
+        tap(app.buttons["delete.confirm"], in: app)
         XCTAssertTrue(element(containing: "password is incorrect", in: app).waitForExistence(timeout: 30),
                       "A wrong password must be reported and must not delete anything.")
         XCTAssertTrue(app.navigationBars["Delete Wallet"].exists, "The wallet is still there.")
         tap(submit, in: app)
         XCTAssertTrue(prompt.waitForExistence(timeout: 20))
-        prompt.secureTextFields.firstMatch.tap()
-        prompt.secureTextFields.firstMatch.typeText(fixturePassword)
-        prompt.buttons["Delete"].tap()
+        type(fixturePassword, into: prompt)
+        tap(app.buttons["delete.confirm"], in: app)
         XCTAssertTrue(app.buttons["welcome.create"].waitForExistence(timeout: 30))
     }
 
@@ -991,7 +1327,7 @@ final class BitToolSignerUITests: XCTestCase {
         // Legal documents are part of the app: no browser, no network.
         tap(app.buttons["Terms of Use"], in: app)
         XCTAssertTrue(app.navigationBars["Terms of Use"].waitForExistence(timeout: 5))
-        XCTAssertTrue(element(containing: "Version 1.2", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "Version 1.3", in: app).waitForExistence(timeout: 5))
         // Section 4 marks its warning bold: it is drawn bold, not as asterisks.
         for _ in 0..<2 { app.swipeUp() }
         XCTAssertTrue(element(containing: "nobody can put it right", in: app).waitForExistence(timeout: 3))
@@ -1012,10 +1348,11 @@ final class BitToolSignerUITests: XCTestCase {
     private enum Setup { case create, restore }
 
     @MainActor
-    private func launch(fixtures: Int = 0, dark: Bool = false) -> XCUIApplication {
+    private func launch(fixtures: Int = 0, dark: Bool = false, connected: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--bittool-signer-ui-tests", "--reset-ui-fixtures", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if dark { app.launchArguments.append("--dark-appearance") }
+        if connected { app.launchArguments.append("--connected-fixture") }
         app.launchEnvironment = ["BITTOOL_SIGNER_UI_TEST_RUN": UUID().uuidString, "BITTOOL_SIGNER_UI_FIXTURE_COUNT": String(fixtures)]
         app.launch()
         if fixtures > 0 {
@@ -1084,6 +1421,15 @@ final class BitToolSignerUITests: XCTestCase {
         for _ in 0..<4 where bar.exists && element.frame.maxY > bar.frame.minY - 60 {
             app.swipeUp()
         }
+    }
+
+    /// Move one section without flinging the target past the navigation bar.
+    /// The disabled Sign button can overlap a row XCTest reports as hittable.
+    @MainActor
+    private func scrollReviewUp(in app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.63))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     @MainActor
@@ -1169,8 +1515,9 @@ final class BitToolSignerUITests: XCTestCase {
     @MainActor
     private func goBack(in app: XCUIApplication) {
         let bar = app.navigationBars.firstMatch
-        let back = bar.buttons["BackButton"].exists ? bar.buttons["BackButton"] : bar.buttons.element(boundBy: 0)
-        back.tap()
+        // On a folded Duo the system moves Back out of the navigation bar.
+        let back = app.buttons.matching(identifier: "BackButton").firstMatch
+        if back.exists { back.tap() } else { bar.buttons.element(boundBy: 0).tap() }
     }
 
     /// Types once the field has the keyboard. A field just scrolled into place
@@ -1195,10 +1542,19 @@ final class BitToolSignerUITests: XCTestCase {
     }
 
     @MainActor
-    private func backgroundAndReactivate(_ app: XCUIApplication) {
+    private func backgroundAndReactivate(_ app: XCUIApplication, minimumDuration: TimeInterval = 0) {
+        // Some folded simulators leave the scene in front after a simulated Home press.
+        // Switch to another app in that case and require a real background transition.
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended,
+        if !app.wait(for: .runningBackground, timeout: 5), app.state == .runningForeground {
+            XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        }
+        XCTAssertTrue(app.state == .runningBackgroundSuspended || app.wait(for: .runningBackground, timeout: 5)
+                      || app.state == .runningBackgroundSuspended,
                       "The app must actually enter background before testing restoration.")
+        if minimumDuration > 0 {
+            XCTAssertFalse(app.wait(for: .notRunning, timeout: minimumDuration))
+        }
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
     }

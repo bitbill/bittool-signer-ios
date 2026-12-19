@@ -1,11 +1,15 @@
 {
-  "generatedAt": "2026-12-01T05:12:08.831Z",
-  "nodeVersion": "v20.20.2",
+  "generatedAt": "2026-12-19T08:43:20.645Z",
+  "nodeVersion": "v24.24.0",
   "sourceType": "Local working tree, not a release certification or Git commit snapshot",
   "files": [
     {
       "path": "engine/protocols.js",
-      "sha256": "b1f684a34daf5d9a7a1f37ba57e7a6d99904b5c8b10e5a1787b7e242abfc60c3"
+      "sha256": "8426aa8ce49307f514f91181a80ad9e16ad49a75efbd6320e638be7490c7800c"
+    },
+    {
+      "path": "engine/src/bitcoin-change.js",
+      "sha256": "849d55038c40ede1652462196e829eb9e86f289caa3a8d5e2f738619e08e400e"
     },
     {
       "path": "engine/src/bitcoin-policy.js",
@@ -13,15 +17,27 @@
     },
     {
       "path": "engine/src/bitcoin.js",
-      "sha256": "2e18238703238f5c8a8e8f6bf3ad09697dea1657c83b917cc3d10adb7b9eac30"
+      "sha256": "14a1f1ba4358031311512d7591f66348b47ae324c20c29ddd155cf481f4cbdeb"
+    },
+    {
+      "path": "engine/src/clear-evm.js",
+      "sha256": "34c42d1ad0a1798645904e39f74f6c7389f82064ccee209e3d72d015a2e71c17"
+    },
+    {
+      "path": "engine/src/clear-solana.js",
+      "sha256": "a26aa4b6bdadd913403234be9a6796f593014705a66e123d4c5527231b9b1e37"
     },
     {
       "path": "engine/src/evm.js",
-      "sha256": "c83764578803a31c02024337aeaa984f0d40f243397205c81b81b2ab8a14eb3c"
+      "sha256": "d92dbb271b0ca1400b6b61e3e6c9cc89b76f6e08d5a447040b55a3c8c7684b2c"
     },
     {
       "path": "engine/src/index.js",
-      "sha256": "dfa9d6791cb3762f6d4afab7cf4c4eb72a6ac6e0d6d4653c4b9033eae9681a4d"
+      "sha256": "a6e9f34e740405a93a8f81fd12a9e8606242c007e8dc0567d27aff30fd105b3d"
+    },
+    {
+      "path": "engine/src/intent.js",
+      "sha256": "c46750bde9261e78120d5d4bcedb72bb93256a2c6bbaa5fac28540e6e3310816"
     },
     {
       "path": "engine/src/keys.js",
@@ -44,16 +60,20 @@
       "sha256": "10de0f9e70caa595b68a22e8c316b82d803289123a54821f4527ea4046702d6a"
     },
     {
+      "path": "engine/src/protocol-json.js",
+      "sha256": "645368cea115d9cf62c9b106be52d89385f19fc3de2e4e688399dac8d7784167"
+    },
+    {
       "path": "engine/src/public-index.js",
       "sha256": "14b4c9279c5da8ab6e8f4f93943f92c249e36cab94261b6710d0f7163a2cfc60"
     },
     {
       "path": "engine/src/resolver.js",
-      "sha256": "2f22963ea2678a2e2181c7e25f7ad42563c5965a2bea0bdd4288b68ecc6dab00"
+      "sha256": "63ff3f7e26019a81834dd8c2c0b1b6ada536a2a13e3f9bd954301b3a804320f9"
     },
     {
       "path": "engine/src/solana.js",
-      "sha256": "f92de554608faf7372c7f4d3a22cefba28e7c0c4b46afcd37438042719f2ea74"
+      "sha256": "60c253e5249aed35a5b80037ef8a557f258830f24f49612f583ba25ba46b0ac2"
     },
     {
       "path": "engine/src/token-registry.js",
@@ -61,7 +81,7 @@
     },
     {
       "path": "engine/src/tron.js",
-      "sha256": "6a584514766713a584a591af3bc3af400eb0b473d33718834122e30e6039f156"
+      "sha256": "3bd4db75113502768f2fbdc08d3b5cc6e9949e464f1cd9d4f00cc2d4c613e1d4"
     },
     {
       "path": "engine/src/util.js",
@@ -73,19 +93,19 @@
     },
     {
       "path": "engine/test/wallet-pairing.test.mjs",
-      "sha256": "0cdc7f889fd1c903a0567bee7d0f90fb282e06a570a1226149a3c4e07360a9fe"
+      "sha256": "349f04f87d2de1892cda60461e1aaf6d35c2871bec6b1c035e4750a691d70b56"
     },
     {
       "path": "engine/test/kh2.test.mjs",
-      "sha256": "28e65b19bf53fe63f16b231a2063d557fd7df6a92e8014e12d4131dd249c4988"
+      "sha256": "59a13c65c73fca3337ea365728c6fd0f72d706916842041c4caf1f899cce9754"
     },
     {
       "path": "engine/package.json",
-      "sha256": "17a06b78dc60bac90e08fdd71986fe76d9c6b136b7de04cb40a4bf0b597d77b6"
+      "sha256": "5b095403a58cd48c56105f230b13c9525d6b0a8b0058fabd511450d3077767a2"
     },
     {
       "path": "engine/package-lock.json",
-      "sha256": "420899b88315e440471ef1212c1342e6c755d2f8685ecdc2045137f446a24d8a"
+      "sha256": "c3b95c0caa2adeff1ed9500c77aef0071a7ea0a5a504dc5a40f62a525803be59"
     },
     {
       "path": "engine/data/token-registry.engine.json",
@@ -94,11 +114,11 @@
   ],
   "bundle": {
     "path": "BitToolSigner/Resources/signer.js",
-    "sha256": "d484d99dc0dffdf76dfd543a51cb21b2395d60b2dc4d4aaacd08098f94e29e37",
-    "bytes": 1203860
+    "sha256": "14130aef8ab209ea7e36f8a888d8dae6b96b8ee92537ac1967ec12cf77037d90",
+    "bytes": 1233670
   },
   "capabilities": {
-    "version": "1.3.0",
+    "version": "1.3.1",
     "offline": true,
     "chains": [
       "bitcoin",
@@ -152,6 +172,7 @@
         "SafeTx CALL/DELEGATECALL",
         "Safe MultiSend and permission methods",
         "ERC20/ERC721/ERC1155 transfers and approvals",
+        "Selected router swaps and Permit2 calls on Ethereum, Base, Arbitrum One and BNB Smart Chain",
         "ERC1155 single and batch transfers",
         "EIP-2612/DAI Permit",
         "Permit2 Single/Batch/TransferFrom/BatchTransferFrom",
@@ -188,6 +209,7 @@
     "tron": {
       "supported": [
         "TRX transfer",
+        "Selected SunSwap, SUN Permit2 and JustLend calls",
         "TRC20/TRC721/TRC1155 ABI calls (NFT displays with Base58 contracts)",
         "AccountPermissionUpdate",
         "Incremental multisig signatures",
@@ -216,6 +238,7 @@
       ],
       "riskGated": [
         "Unknown programs: opaque",
+        "Selected Jupiter, Raydium and Orca swaps: partially decoded",
         "Token-2022 extensions: partially decoded",
         "Squads approve/reject/cancel proposal references: partially decoded",
         "Address lookup tables: the loaded addresses are on-chain and cannot be read offline, so every account they supply is shown as a placeholder, the review is never fully decoded and signing needs an explicit acknowledgement"

@@ -11,19 +11,21 @@ final class RecoveryPrivacyViewTests: XCTestCase {
     func testScreenshotNotificationPresentsWarningThroughSwiftUI() async throws {
         let center = NotificationCenter()
         let session = RecoveryPrivacySession(center: center, canReveal: { true })
-        let fixture = try makeFixture(session: session)
+        let fixture = try makeFixture(session: session, language: .simplifiedChinese)
         addTeardownBlock { await fixture.close() }
         let fixtureAppeared = try await waitUntil { fixture.appeared }
         XCTAssertTrue(fixtureAppeared)
 
         center.post(name: UIApplication.userDidTakeScreenshotNotification, object: nil)
-        let warningTitle = RecoveryCopy.screenshotTitle
+        let warningTitle = "检测到截图"
         let warningAppeared = try await waitUntil {
             self.presentedAlert(from: fixture.host)?.title == warningTitle
         }
         XCTAssertTrue(warningAppeared, "Screenshot notification must present the user-facing warning, not just change internal state.")
         let alert = try XCTUnwrap(presentedAlert(from: fixture.host))
         XCTAssertEqual(alert.title, warningTitle)
+        XCTAssertTrue(alert.message?.contains("截图") == true)
+        XCTAssertEqual(alert.actions.first?.title, "好")
         XCTAssertFalse(session.isRevealed)
         XCTAssertEqual(session.prompt, .screenshot)
     }
@@ -42,7 +44,7 @@ final class RecoveryPrivacyViewTests: XCTestCase {
         XCTAssertNil(presentedAlert(from: fixture.host), "No confirmation alert is shown before revealing.")
 
         center.post(name: UIApplication.userDidTakeScreenshotNotification, object: nil)
-        let warningTitle = RecoveryCopy.screenshotTitle
+        let warningTitle = "Screenshot Detected"
         let warningAppeared = try await waitUntil {
             self.presentedAlert(from: fixture.host)?.title == warningTitle
         }
@@ -53,12 +55,12 @@ final class RecoveryPrivacyViewTests: XCTestCase {
         XCTAssertFalse(session.isRevealed)
     }
 
-    private func makeFixture(session: RecoveryPrivacySession) throws -> HostedFixture {
+    private func makeFixture(session: RecoveryPrivacySession, language: AppLanguage = .english) throws -> HostedFixture {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }) else {
             throw XCTSkip("SwiftUI alert presentation requires an app-hosted foreground UIWindowScene.")
         }
-        return HostedFixture(scene: scene, session: session)
+        return HostedFixture(scene: scene, session: session, language: language)
     }
 
     private func waitUntil(timeout: TimeInterval = 3, _ condition: @MainActor () -> Bool) async throws -> Bool {
@@ -93,13 +95,14 @@ private final class HostedFixture {
     private let probe: MountProbe
     var appeared: Bool { probe.contentMounted && probe.fullyAppeared }
 
-    init(scene: UIWindowScene, session: RecoveryPrivacySession) {
+    init(scene: UIWindowScene, session: RecoveryPrivacySession, language: AppLanguage) {
         self.session = session
         previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let probe = MountProbe()
         self.probe = probe
         let content = Text("Recovery privacy presentation fixture")
             .recoveryPrivacy(session)
+            .appLanguage(language)
             .onAppear { probe.contentMounted = true }
         host = AppearanceTrackingHost(rootView: content, probe: probe)
         window = UIWindow(windowScene: scene)

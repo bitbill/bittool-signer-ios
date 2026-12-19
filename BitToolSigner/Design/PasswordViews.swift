@@ -1,27 +1,29 @@
 import SwiftUI
 import UIKit
 
+/// The symbol reports the current state. The label names the action.
+struct SecretVisibilityLabel: View {
+    let revealed: Bool
+
+    var symbol: String { revealed ? "eye" : "eye.slash" }
+
+    var body: some View {
+        Label(revealed ? "Hide secret" : "Show secret", systemImage: symbol)
+    }
+}
+
 /// Secure text entry for wallet passwords. `isNew` avoids iOS strong-password
 /// suggestions that would store the wallet password in a synced keychain.
-/// `revealable` adds an eye button: a BIP39 passphrase that is mistyped opens a
-/// different wallet without any error, so it has to be possible to read it back.
 /// Revealed text is hidden again as soon as the app leaves the foreground.
 struct PasswordField: View {
-    /// Shown as the placeholder, and translated.
-    let title: LocalizedStringKey
-    /// The English source text, kept as the accessibility identifier so the
-    /// field is addressable whatever the interface language is.
+    private let kind: Kind
     let identifier: String
-    /// The resolved placeholder, for the UIKit-backed field.
-    let placeholder: String
+    var placeholder: String { kind.placeholder }
     @Binding var text: String
     /// A secret being set for the first time. iOS AutoFill is kept away from
     /// these: its strong-password flow replaces what is typed, which for a BIP39
     /// passphrase silently produces a different wallet.
     var isNew = false
-    /// Adds an eye button. Used for the passphrase, where a typo cannot be
-    /// noticed any other way.
-    var revealable = false
     /// Whether the field draws its own box. A bare `SecureField` on a card is
     /// indistinguishable from body text until it has focus, so the box is the
     /// default and a caller opts out only where the container already draws
@@ -30,11 +32,13 @@ struct PasswordField: View {
 
     @State private var revealed = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isSceneCaptured) private var isSceneCaptured
 
-    init(_ kind: Kind, text: Binding<String>, isNew: Bool = false, revealable: Bool = false,
-         chrome: Chrome = .box) {
-        title = kind.title; identifier = kind.rawValue; placeholder = kind.placeholder
-        _text = text; self.isNew = isNew; self.revealable = revealable; self.chrome = chrome
+    init(_ kind: Kind, text: Binding<String>, isNew: Bool = false,
+         chrome: Chrome = .box, identifier: String? = nil) {
+        self.kind = kind
+        self.identifier = identifier ?? kind.rawValue
+        _text = text; self.isNew = isNew; self.chrome = chrome
     }
 
     /// `box` draws the field; `plain` leaves it to the container.
@@ -72,43 +76,56 @@ struct PasswordField: View {
         var placeholder: String { NSLocalizedString(rawValue, bundle: AppText.bundle, comment: "") }
     }
 
-    var body: some View {
-        // Only the revealable (passphrase) field is backed by UIKit: every other
-        // password field here is plain SwiftUI and stays that way.
-        Group {
-            if !revealable {
-                SecureField(title, text: $text)
-                    .textContentType(isNew ? nil : .password)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .privacySensitive()
-                    .accessibilityIdentifier(identifier)
-            } else {
-                revealableField
+    @ViewBuilder private var input: some View {
+        switch kind {
+        case .passphrase, .slip39Passphrase, .confirmPassphrase:
+            // Keep the same UITextField when switching secure entry for a passphrase.
+            MaskedTextField(placeholder: placeholder, identifier: identifier, text: $text, secure: !revealed, isNew: isNew)
+        default:
+            // Preserve the surrounding form's SwiftUI focus, submit label and next action.
+            Group {
+                if revealed {
+                    let plain = TextField(kind.title, text: $text)
+                        .textContentType(isNew ? .oneTimeCode : .password)
+                    if #available(iOS 18, *) {
+                        plain.writingToolsBehavior(.disabled)
+                    } else {
+                        plain
+                    }
+                } else {
+                    SecureField(kind.title, text: $text)
+                        .textContentType(isNew ? nil : .password)
+                }
             }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .accessibilityIdentifier(identifier)
         }
-        .passwordFieldBox(chrome)
     }
 
-    private var revealableField: some View {
+    var body: some View {
         HStack(spacing: 10) {
-            MaskedTextField(placeholder: placeholder, identifier: identifier, text: $text, secure: !revealed, isNew: isNew)
-                .frame(maxWidth: .infinity)
+            input.frame(maxWidth: .infinity).privacySensitive()
             Button {
                 revealed.toggle()
             } label: {
-                Image(systemName: revealed ? "eye.slash" : "eye")
+                SecretVisibilityLabel(revealed: revealed)
+                    .labelStyle(.iconOnly)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .padding(.vertical, -6)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(revealed ? "Hide secret" : "Show secret")
             .accessibilityIdentifier(identifier + ".reveal")
         }
-        // Leaving the foreground conceals it again, like every other secret here.
+        .passwordFieldBox(chrome)
         .onChange(of: scenePhase) { _, phase in if phase != .active { revealed = false } }
+        .onChange(of: isSceneCaptured) { _, captured in if captured { revealed = false } }
+        .onChange(of: kind) { _, _ in revealed = false }
+        .onChange(of: text.isEmpty) { _, empty in if empty { revealed = false } }
+        .onDisappear { revealed = false }
     }
 }
 
@@ -130,6 +147,7 @@ private struct MaskedTextField: UIViewRepresentable {
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
         field.spellCheckingType = .no
+        if #available(iOS 18, *) { field.writingToolsBehavior = .none }
         field.smartDashesType = .no
         field.smartQuotesType = .no
         field.smartInsertDeleteType = .no

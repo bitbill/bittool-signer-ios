@@ -79,6 +79,12 @@ enum TemplateTable {
         // NFT marketplace orders.
         "HIGH RISK: %@ more order-specific warning is not listed here. Review every order in the signed values.",
         "HIGH RISK: %@ more order-specific warnings are not listed here. Review every order in the signed values.",
+        "HIGH RISK: Invalid Seaport order type %@.",
+        "HIGH RISK: Invalid Blur order type %@.",
+        "HIGH RISK: Invalid Blur asset type %@.",
+        "HIGH RISK: Invalid LooksRare quote type %@.",
+        "HIGH RISK: Invalid LooksRare collection type %@.",
+        "HIGH RISK: This batch contains %@ orders; only the first %@ are itemised here. The rest appear only in the signed values.",
         "HIGH RISK: This bulk order contains %@ orders; only the first %@ are itemised here. The rest appear only in the signed values.",
         "HIGH RISK: Most of the %@ payment goes to other addresses: you receive %@ of %@.",
         "HIGH RISK: Seaport-format order for an unrecognised contract (%@). It may transfer your assets on terms other than those shown.",

@@ -21,6 +21,73 @@ final class ScreenshotTour: XCTestCase {
     @MainActor func testSolanaContractNotice() throws { try solanaContractNotice() }
     @MainActor func testSLIP39ImportScreens() throws { try slip39ImportScreens() }
 
+    @MainActor func testConnectedSetupBanner() {
+        prefix = "zh-Hans-dark"
+        #if compiler(>=6.4) && targetEnvironment(simulator)
+        let hinge = XCUIDevice.shared.hinge
+        let previousAngle = hinge?.angle
+        defer { if let previousAngle { hinge?.angle = previousAngle } }
+        hinge?.angle = 0
+        #endif
+        let app = launch(fixtures: 0, dark: true, extra: ["--connected-fixture"],
+                         language: "zh-Hans", locale: "zh_CN")
+        let warning = app.descendants(matching: .any)["network.banner"].firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertEqual(warning.frame.midX, app.frame.midX, accuracy: 2)
+        shot(app, "network-welcome")
+        tap(app, app.buttons["welcome.create"])
+        for _ in 0..<3 { tap(app, app.buttons["onboarding.next"]) }
+        XCTAssertTrue(app.buttons["setup.learnMore"].waitForExistence(timeout: 5))
+        XCTAssertEqual(warning.frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertLessThanOrEqual(warning.frame.maxY, app.navigationBars.firstMatch.frame.minY + 1)
+        shot(app, "network-setup")
+        #if compiler(>=6.4) && targetEnvironment(simulator)
+        if let hinge {
+            hinge.angle = .pi
+            XCTAssertTrue(app.buttons["setup.learnMore"].waitForExistence(timeout: 5))
+            XCTAssertTrue(warning.exists)
+            shot(app, "network-unfolded")
+        }
+        #endif
+        app.terminate()
+    }
+
+    @MainActor func testPhysicalDiceGuide() {
+        for dark in [true, false] {
+            prefix = dark ? "zh-Hans-dark" : "en-light"
+            let app = launch(fixtures: 0, dark: dark, language: dark ? "zh-Hans" : "en",
+                             locale: dark ? "zh_CN" : "en_US")
+            tap(app, app.buttons["welcome.create"])
+            for _ in 0..<3 { tap(app, app.buttons["onboarding.next"]) }
+            if dark { tap(app, app.buttons["12 个单词"]) }
+            let learn = app.buttons["setup.learnMore"]
+            XCTAssertTrue(learn.waitForExistence(timeout: 4))
+            shot(app, "dice-options")
+            tap(app, learn)
+            let help = app.navigationBars[dark ? "生成原理与安全性" : "How Your Phrase Is Generated"]
+            XCTAssertTrue(help.waitForExistence(timeout: 4))
+            shot(app, "dice-methods")
+            tap(app, help.buttons[dark ? "完成" : "Done"])
+            tap(app, app.buttons["setup.dice"])
+            let replay = app.buttons["dice.guide.replay"]
+            XCTAssertTrue(replay.waitForExistence(timeout: 4))
+            replay.tap()
+            usleep(2_000_000)
+            shot(app, "dice-first")
+            sleep(4)
+            shot(app, "dice-second")
+            tap(app, app.buttons["dice.guide.start"])
+            XCTAssertTrue(app.staticTexts["dice.progress"].waitForExistence(timeout: 4))
+            XCTAssertEqual(app.staticTexts["dice.progress"].label, dark ? "0 / 50" : "0 / 99")
+            shot(app, "dice-entry")
+            tap(app, app.buttons["dice.guide.open"])
+            tap(app, app.buttons["dice.guide.resume"])
+            XCTAssertTrue(app.staticTexts["dice.progress"].waitForExistence(timeout: 4))
+            XCTAssertEqual(app.staticTexts["dice.progress"].label, dark ? "0 / 50" : "0 / 99")
+            app.terminate()
+        }
+    }
+
     @MainActor private func tour(dark: Bool) throws {
         prefix = dark ? "dark" : "light"
         setupScreens(dark: dark)
@@ -32,9 +99,11 @@ final class ScreenshotTour: XCTestCase {
     /// 1.1.0, which shows its version 2 code straight away, and a wallet saved
     /// before 1.1.0, which asks for its password once before it has a code.
     @MainActor private func walletLevelPairing() throws {
-        prefix = "light"
-        for (unsigned, name) in [(false, "15e-wallet-level-signed"), (true, "15f-wallet-level-password")] {
-            let app = launch(fixtures: 1, dark: false, extra: unsigned ? ["--unsigned-wallet-pairing"] : [])
+        for (unsigned, chinese) in [(false, false), (true, false), (false, true)] {
+            prefix = chinese ? "zh-Hans-dark" : "light"
+            let name = unsigned ? "15f-wallet-level-password" : "15e-wallet-level-signed"
+            let app = launch(fixtures: 1, dark: chinese, extra: unsigned ? ["--unsigned-wallet-pairing"] : [],
+                             language: chinese ? "zh-Hans" : "en", locale: chinese ? "zh_CN" : "en_US")
             // Pair on the wallet card opens Wallet Level directly.
             tap(app, app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.connect.")).firstMatch)
             sleep(3)
@@ -51,6 +120,17 @@ final class ScreenshotTour: XCTestCase {
             }
             shot(app, name)
             app.swipeUp(); sleep(1); shot(app, name + "-bottom")
+            if !unsigned {
+                let key = app.descendants(matching: .any)["connect.btcMsXpub"].firstMatch
+                for _ in 0..<5 {
+                    if key.isHittable && key.frame.maxY < app.frame.height * 0.8 { break }
+                    app.swipeUp()
+                }
+                XCTAssertTrue(key.isHittable)
+                XCTAssertTrue(key.label.contains("xpub"))
+                XCTAssertTrue(app.staticTexts[chinese ? "BTC 多签" : "BTC Multisig"].exists)
+                shot(app, "wallet-bip48")
+            }
             app.terminate()
         }
     }

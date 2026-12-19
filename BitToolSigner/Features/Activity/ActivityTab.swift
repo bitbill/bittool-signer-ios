@@ -126,7 +126,7 @@ struct ActivityDetailView: View {
                     if let summary = receipt.summary, !summary.isEmpty {
                         Text(summary).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    receipt.resultType.map { StatusPill(verbatim: $0, systemImage: "checkmark.seal.fill", color: Palette.success) }
+                    receipt.resultType.map { StatusPill(verbatim: ReviewText.phrase($0), systemImage: "checkmark.seal.fill", color: Palette.success) }
                         ?? StatusPill(text: "Signature created", systemImage: "checkmark.seal.fill", color: Palette.success)
                 }
                 .frame(maxWidth: .infinity)
@@ -136,13 +136,13 @@ struct ActivityDetailView: View {
                 LabeledContent("Date", value: receipt.date.formatted(date: .abbreviated, time: .standard))
                 LabeledContent("Network", value: receipt.networkName ?? receipt.chain.name)
                 if let id = receipt.walletID {
-                    LabeledContent("Wallet", value: store.wallet(id) == nil ? "Deleted wallet" : store.walletLabel(for: id))
+                    LabeledContent("Wallet", value: store.wallet(id) == nil ? String(localized: "Deleted wallet", bundle: AppText.bundle) : store.walletLabel(for: id))
                 }
                 if let fingerprint = receipt.masterFingerprint ?? receipt.walletID.flatMap({ store.publicMetadata(for: $0)?.masterFingerprint }) {
                     LabeledContent("Fingerprint", value: fingerprint.uppercased())
                 }
                 if let risk = receipt.riskLevel, risk != "normal" {
-                    LabeledContent("Risk", value: risk == "high" ? "High" : "Warnings shown")
+                    LabeledContent("Risk", value: risk == "high" ? String(localized: "High risk", bundle: AppText.bundle) : String(localized: "Review advised", bundle: AppText.bundle))
                 }
             }
             Section {
@@ -168,6 +168,7 @@ struct ActivityDetailView: View {
         .task(id: receipt.id) { await decode() }
         .sheet(isPresented: $showingQR) {
             SignatureQRSheet(receipt: receipt)
+                .networkBanner()
         }
         .fileExporter(isPresented: $exporting, document: SignedResponseDocument(text: receipt.responseText ?? ""),
                       contentType: .plainText, defaultFilename: "bittool-signer-signature") { result in
@@ -285,14 +286,7 @@ private struct SignedRequestView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                ReviewSummaryCard(review: review)
-                if let contract = review.contract, !ReviewSummaryCard.showsNotice(for: review) {
-                    ContractNotice(contract: contract)
-                }
-                ForEach(Array(review.warnings.enumerated()), id: \.offset) { _, warning in
-                    // Translated as the review screen translates it; the tone is read from the engine's English.
-                    Callout(verbatim: ReviewText.sentence(warning), tone: warning.uppercased().hasPrefix("HIGH") ? .danger : .warning)
-                }
+                ReviewOverview(review: review)
                 ReviewDetailsCard(fields: review.fields)
             }
             .padding(.horizontal, Metrics.pagePadding)
@@ -314,7 +308,7 @@ private struct SignatureQRSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    QRCodeView(frames: receipt.responseFrames ?? [], maxSide: 320)
+                    SignatureQRCode(frames: receipt.responseFrames ?? [], isPSBT: receipt.chain == .bitcoin, maxSide: 320)
                         .padding(.top, 8)
                     Callout("This is the signature that was already created. Scanning it again signs nothing new.")
                 }

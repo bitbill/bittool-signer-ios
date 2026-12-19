@@ -2,8 +2,8 @@
  "schemaVersion": 1,
  "source": "Ownbit security centre known-contract library (wallet-ios-core/scripts/security-center)",
  "sourceVersion": 1,
- "updated": "2026-10-09",
- "note": "Addresses published by the projects themselves and cross-checked in Ownbit. A listing means the address is a known public contract, not that a request using it is safe.",
+ "updated": "2026-12-19",
+ "note": "Ownbit snapshot (2026-10-09) with targeted BitTool additions verified against github.com/Uniswap/contracts/main/deployments. Listing identifies an address, not safety or current bytecode.",
  "categories": [
   "aggregator",
   "bridge",
@@ -19,13 +19,13 @@
  ],
  "counts": {
   "evm:*": 27,
-  "evm:1": 329,
+  "evm:1": 330,
   "evm:10": 169,
   "evm:137": 191,
-  "evm:42161": 186,
+  "evm:42161": 188,
   "evm:43114": 6,
-  "evm:56": 194,
-  "evm:8453": 217,
+  "evm:56": 195,
+  "evm:8453": 218,
   "solana:": 262,
   "tron:": 139
  },
@@ -13788,6 +13788,46 @@
    "address": "TZFs5ch1R1C4mmjwrrmZqeqbUgGpxY1yWB",
    "name": "SunPump PumpSwapRouter (deprecated)",
    "protocol": "SunPump",
+   "category": "dex"
+  },
+  {
+   "chainFamily": "evm",
+   "chainId": "1",
+   "address": "0x000000fee13a103a10d593b9ae06b3e05f2e7e1c",
+   "name": "Uniswap FeeCollector",
+   "protocol": "Uniswap",
+   "category": "dex"
+  },
+  {
+   "chainFamily": "evm",
+   "chainId": "42161",
+   "address": "0x1bd1aadc9e230626c44a139d7e70d842749351eb",
+   "name": "UniswapX V2 Dutch Order Reactor",
+   "protocol": "Uniswap",
+   "category": "dex"
+  },
+  {
+   "chainFamily": "evm",
+   "chainId": "42161",
+   "address": "0x89f30783108e2f9191db4a44ae2a516327c99575",
+   "name": "Uniswap FeeCollector",
+   "protocol": "Uniswap",
+   "category": "dex"
+  },
+  {
+   "chainFamily": "evm",
+   "chainId": "56",
+   "address": "0x1d786eed79c8ee62a43e6b5263ea424866a4bf34",
+   "name": "Uniswap FeeCollector",
+   "protocol": "Uniswap",
+   "category": "dex"
+  },
+  {
+   "chainFamily": "evm",
+   "chainId": "8453",
+   "address": "0x5d64d14d2cf4fe5fe4e65b1c7e3d11e18d493091",
+   "name": "Uniswap FeeCollector",
+   "protocol": "Uniswap",
    "category": "dex"
   }
  ]

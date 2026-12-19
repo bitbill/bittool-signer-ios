@@ -12,6 +12,7 @@ struct QRScannerView: View {
     var purpose: QRScanPurpose = .signingRequest
     var progress: Double = 0
     var status: String?
+    var previousTxid: String?
     var error: String?
     var onReset: (() -> Void)?
     let onScan: (String) -> Void
@@ -45,6 +46,7 @@ struct QRScannerView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
+        .networkBanner()
         .environment(\.colorScheme, .dark)
         .statusBarHidden()
         .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
@@ -111,6 +113,14 @@ struct QRScannerView: View {
                 (status.map(Text.init(verbatim:)) ?? Text(hint))
                     .font(.subheadline).multilineTextAlignment(.center)
                     .accessibilityIdentifier("scanner.status")
+                if let previousTxid {
+                    Text(verbatim: previousTxid)
+                        .font(.caption.monospaced())
+                        .multilineTextAlignment(.center)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scanner.previousTxid")
+                }
                 if let cameraError {
                     Text(cameraError).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
                         .accessibilityIdentifier("scanner.cameraError")
@@ -211,12 +221,12 @@ struct QRScanFrameGate {
 
         func message(for purpose: QRScanPurpose) -> String {
             switch (self, purpose) {
-            case (.nonText, .signingRequest): "A QR code was found, but it doesn’t contain readable text. Export the request as a file instead."
-            case (.empty, .signingRequest): "This QR code is empty. Scan the signing request from your other wallet."
-            case (.tooLarge, .signingRequest): "This QR code is too large. Use an animated QR code or export a request file."
-            case (.nonText, .recoveryPhrase): "This QR code doesn’t contain readable words. Compact SeedQR isn’t supported; use a QR code with the words or a Standard SeedQR, or type the words."
-            case (.empty, .recoveryPhrase): "This QR code is empty. Scan a QR code that contains your recovery phrase."
-            case (.tooLarge, .recoveryPhrase): "This QR code is too large to be a recovery phrase."
+            case (.nonText, .signingRequest): String(localized: "A QR code was found, but it doesn’t contain readable text. Export the request as a file instead.", bundle: AppText.bundle)
+            case (.empty, .signingRequest): String(localized: "This QR code is empty. Scan the signing request from your other wallet.", bundle: AppText.bundle)
+            case (.tooLarge, .signingRequest): String(localized: "This QR code is too large. Use an animated QR code or export a request file.", bundle: AppText.bundle)
+            case (.nonText, .recoveryPhrase): String(localized: "This QR code doesn’t contain readable words. Compact SeedQR isn’t supported; use a QR code with the words or a Standard SeedQR, or type the words.", bundle: AppText.bundle)
+            case (.empty, .recoveryPhrase): String(localized: "This QR code is empty. Scan a QR code that contains your recovery phrase.", bundle: AppText.bundle)
+            case (.tooLarge, .recoveryPhrase): String(localized: "This QR code is too large to be a recovery phrase.", bundle: AppText.bundle)
             }
         }
     }

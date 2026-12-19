@@ -61,6 +61,19 @@ struct ReviewTextCoverageTests {
             let value = bundle.localizedString(forKey: key, value: marker, table: nil)
             return value == marker ? nil : value
         }
+        // Dynamic order warnings need concrete values to exercise template matching.
+        let orderWarnings = [
+            "HIGH RISK: Invalid Seaport order type 5.",
+            "HIGH RISK: Invalid Blur order type 2.",
+            "HIGH RISK: Invalid Blur asset type 2.",
+            "HIGH RISK: Invalid LooksRare quote type 2.",
+            "HIGH RISK: Invalid LooksRare collection type 2.",
+            "HIGH RISK: This batch contains 100 orders; only the first 10 are itemised here. The rest appear only in the signed values.",
+        ]
+        for warning in orderWarnings {
+            let result = ReviewText.render(warning, as: .sentence, translate: translate)
+            #expect(result.complete && result.text != warning && !result.text.contains("$@") && !result.text.contains("%@"))
+        }
         var english: [String] = []
         for (name, kind) in Self.kinds {
             for text in Self.corpus[name] ?? [] {

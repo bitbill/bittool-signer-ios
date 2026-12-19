@@ -71,6 +71,7 @@ struct RecoveryPhraseSheet: View {
                 }
             }
         }
+        .networkBanner()
         .interactiveDismissDisabled(operation.busy)
         .onAppear { store.beginSensitiveSession() }
         .onDisappear { clear(); store.endSensitiveSession() }
@@ -166,6 +167,7 @@ struct ChangePasswordSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { clear(); dismiss() } } }
         }
+        .networkBanner()
         .interactiveDismissDisabled(operation.busy)
         .onDisappear(perform: clear)
         .onChange(of: store.securityEpoch) { _, _ in
@@ -244,16 +246,36 @@ struct DeleteWalletSheet: View {
             .navigationTitle("Delete Wallet")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { clear(); dismiss() } } }
-            .alert("Wallet Password", isPresented: $askingPassword) {
-                SecureField("Wallet password", text: $password)
-                    .textContentType(.password)
-                    .accessibilityIdentifier("delete.password")
-                Button("Cancel", role: .cancel) { password = "" }
-                Button("Delete", role: .destructive, action: submit)
-            } message: {
-                Text("Enter this wallet’s password to delete it. Without the recovery phrase this cannot be undone.")
+            .sheet(isPresented: $askingPassword, onDismiss: { password = "" }) {
+                NavigationStack {
+                    Form {
+                        Section {
+                            PasswordField(.walletPassword, text: $password, chrome: .plain, identifier: "delete.password")
+                        } footer: {
+                            Text("Enter this wallet’s password to delete it. Without the recovery phrase this cannot be undone.")
+                        }
+                        Section {
+                            Button("Delete", role: .destructive) {
+                                askingPassword = false
+                                submit()
+                            }
+                            .disabled(password.isEmpty || operation.busy)
+                            .accessibilityIdentifier("delete.confirm")
+                        }
+                    }
+                    .navigationTitle("Wallet Password")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel", role: .cancel) { askingPassword = false }
+                        }
+                    }
+                }
+                .networkBanner()
+                .presentationDetents([.medium, .large])
             }
         }
+        .networkBanner()
         .interactiveDismissDisabled(operation.busy || confirming)
         .onDisappear(perform: clear)
         .onChange(of: store.securityEpoch) { _, _ in if !operation.busy { password = ""; askingPassword = false } }
@@ -324,6 +346,7 @@ struct RepairWalletSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .networkBanner()
         .interactiveDismissDisabled(operation.busy)
         // A typed password is dropped the moment the app is suspended, not
         // held until this sheet happens to go away.

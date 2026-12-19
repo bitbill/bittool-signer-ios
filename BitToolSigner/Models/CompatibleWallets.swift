@@ -18,7 +18,17 @@ struct CompatibleWallet: Identifiable, Hashable {
     let name: String
     let asset: String
     let platforms: String
+    var localizedPlatforms: String {
+        platforms.components(separatedBy: " · ").map { platform in
+            switch platform {
+            case "Desktop": String(localized: "Desktop", bundle: AppText.bundle)
+            case "Extension": String(localized: "Extension", bundle: AppText.bundle)
+            default: platform
+            }
+        }.joined(separator: " · ")
+    }
     let support: Support
+    var needsSparrowNote: Bool { name == "Sparrow" && support == .signing }
     /// The wallet's own site, shown for copying: BitTool Signer never opens a
     /// browser. Each one was checked against the live site (October 2026).
     var site: String { CompatibleWallets.sites[name] ?? "" }

@@ -61,9 +61,10 @@ struct RecoveryBackupPanel: View {
                     .padding(.top, 4)
             }
         }
-        .sheet(isPresented: $showingTips) { SecurityTipsSheet(isSLIP39: isSLIP39) }
+        .sheet(isPresented: $showingTips) { SecurityTipsSheet(isSLIP39: isSLIP39).networkBanner() }
         .sheet(isPresented: $showingCards) {
             RecoveryCardsSheet(words: words, hasPassphrase: hasPassphrase, onReveal: onReveal)
+                .networkBanner()
         }
         // A sheet does not make the covered view disappear, so its session would
         // keep watching for screenshots. Pause it while covered: the phrase is
@@ -117,7 +118,7 @@ struct RecoveryQRSection: View {
                     .accessibilityIdentifier("backup.qr")
                     .transition(.opacity)
                 Button { withAnimation { privacy.hide() } } label: {
-                    Label("Hide QR Code", systemImage: "eye.slash")
+                    Label("Hide QR Code", systemImage: "eye")
                         .font(.subheadline.weight(.semibold))
                 }
                 .accessibilityIdentifier("backup.qr.hide")
@@ -249,7 +250,7 @@ private struct RecoveryCardsContent: View {
                 }
                 .transition(.opacity)
                 Button { withAnimation { privacy.hide() } } label: {
-                    Label("Hide Cards", systemImage: "eye.slash")
+                    Label("Hide Cards", systemImage: "eye")
                         .font(.subheadline.weight(.semibold))
                 }
                 .accessibilityIdentifier("cards.hide")
@@ -362,20 +363,25 @@ private struct ConcealedCards: View {
 
 // MARK: - Security tips
 
+enum WalletHelpTopic { case backup, generation }
+
 struct SecurityTipsButton: View {
+    var topic: WalletHelpTopic = .backup
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label("Security Tips", systemImage: "info.circle")
+            Label(topic == .generation ? "Learn More" : "Security Tips", systemImage: "info.circle")
                 .font(.subheadline)
                 .foregroundStyle(Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: topic == .generation ? 36 : nil)
+                .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("backup.tips")
+        .accessibilityIdentifier(topic == .generation ? "setup.learnMore" : "backup.tips")
     }
 }
 
 struct SecurityTipsSheet: View {
+    var topic: WalletHelpTopic = .backup
     /// A SLIP-39 share has no recovery cards, and its passphrase is Trezor's.
     var isSLIP39 = false
     @Environment(\.dismiss) private var dismiss
@@ -393,7 +399,8 @@ struct SecurityTipsSheet: View {
 
 
     private var tips: [Tip] {
-        Self.allTips.compactMap { tip in
+        if topic == .generation { return Self.generationTips }
+        return Self.allTips.compactMap { tip in
             guard isSLIP39 else { return tip }
             switch tip.id {
             case "rectangle.split.3x1": return nil
@@ -403,6 +410,17 @@ struct SecurityTipsSheet: View {
             }
         }
     }
+
+    private static let generationTips: [Tip] = [
+        Tip("shuffle", "System Randomness",
+            "One tap saves time and avoids manual entry errors. This method relies on the secure random number generator in iOS."),
+        Tip("die.face.5", "Physical Dice",
+            "Your own rolls supply all the randomness, independently of the system generator. Use a fair six-sided die. Roll it independently each time, letting it tumble freely. Enter every result in order, including repeats."),
+        Tip("checkmark.shield", "From Rolls to Words",
+            "Roll 50 times for 12 words or 99 times for 24. The app hashes the sequence in order with SHA-256. Both methods produce a BIP39 recovery phrase."),
+        Tip("eye.slash", "Keep it offline",
+            "Use a trusted offline device. Anyone with the full sequence of rolls can recover the phrase. Never photograph or share either."),
+    ]
 
     private static let allTips: [Tip] = [
         Tip("pencil.and.list.clipboard", "Write it on paper",
@@ -441,7 +459,7 @@ struct SecurityTipsSheet: View {
             }
             .listStyle(.insetGrouped)
             .listBottomInset()
-            .navigationTitle("Security Tips")
+            .navigationTitle(topic == .generation ? "How Your Phrase Is Generated" : "Security Tips")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -515,7 +533,7 @@ struct BackupVerificationGrid: View {
         .buttonStyle(.plain)
         .animation(.snappy(duration: 0.18), value: active)
         .accessibilityLabel("Word \(position + 1)")
-        .accessibilityValue(word ?? (active ? "Empty, next to fill" : "Empty"))
+        .accessibilityValue(word ?? (active ? String(localized: "Empty, next to fill", bundle: AppText.bundle) : String(localized: "Empty", bundle: AppText.bundle)))
         .accessibilityHint(word == nil ? "Fills this blank next" : "Removes this word")
         .accessibilityIdentifier("verification.slot.\(position)")
     }

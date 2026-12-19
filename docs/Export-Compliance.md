@@ -35,7 +35,8 @@ The primary work of an offline signer falls entirely on the uncontrolled side.
 | Password → key (PBKDF2-HMAC-SHA256, 600,000 rounds) | Native | **Apple CommonCrypto** | OS-provided |
 | **Vault encryption at rest (AES-GCM)** — the only place anything is encrypted | Native | **Apple CryptoKit** | OS-provided |
 | Public index authentication (HMAC-SHA256) | Native | **Apple CryptoKit** | Authentication, not confidentiality |
-| Randomness | Native | **Apple Security (`SecRandomCopyBytes`)** | OS-provided |
+| Optional dice input for BIP39 | Native | Apple CryptoKit SHA-256 | Hash physical rolls locally |
+| System randomness | Native | **Apple Security (`SecRandomCopyBytes`)** | OS-provided |
 
 Two independent grounds for the exemption, either one sufficient:
 

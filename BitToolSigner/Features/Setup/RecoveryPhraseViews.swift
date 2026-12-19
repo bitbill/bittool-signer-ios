@@ -29,7 +29,7 @@ struct ProtectedRecoveryPhrase: View {
                     .cardBackground(padding: 14, radius: 16)
                 }
                 Button { withAnimation { privacy.hide() } } label: {
-                    Label("Hide Recovery Phrase", systemImage: "eye.slash")
+                    Label("Hide Recovery Phrase", systemImage: "eye")
                         .font(.subheadline.weight(.semibold))
                 }
                 .accessibilityIdentifier("recovery.hide")
@@ -360,7 +360,16 @@ struct RecoveryPhraseAssistant: View {
 
 // MARK: - Privacy modifiers
 
+// Legacy item alerts can be presented outside the SwiftUI locale environment.
+// Resolve every part with the same bundle, including the acknowledgement.
+private func screenshotAlert(bundle: Bundle, message: LocalizedStringKey, acknowledge: @escaping () -> Void) -> Alert {
+    Alert(title: Text("Screenshot Detected", bundle: bundle),
+          message: Text(message, bundle: bundle),
+          dismissButton: .default(Text("OK", bundle: bundle), action: acknowledge))
+}
+
 private struct RecoveryPrivacyModifier: ViewModifier {
+    @Environment(\.appTextBundle) private var bundle
     @ObservedObject var session: RecoveryPrivacySession
     let onReveal: () -> Void
     @State private var presentedPrompt: RecoveryPrivacySession.Prompt?
@@ -376,11 +385,9 @@ private struct RecoveryPrivacyModifier: ViewModifier {
             // that synchronously revokes permission to display secret content.
             .onChange(of: session.prompt) { _, prompt in presentedPrompt = prompt }
             .alert(item: $presentedPrompt) { _ in
-                Alert(
-                    title: Text(RecoveryCopy.screenshotTitle),
-                    message: Text("The phrase is hidden again, but the screenshot may already contain it. Delete it from Photos, Recently Deleted and any synced copies, and keep a written backup offline."),
-                    dismissButton: .default(Text("OK")) { session.acknowledgeWarning() }
-                )
+                screenshotAlert(bundle: bundle, message: "The phrase is hidden again, but the screenshot may already contain it. Delete it from Photos, Recently Deleted and any synced copies, and keep a written backup offline.") {
+                    session.acknowledgeWarning()
+                }
             }
     }
 }
@@ -391,14 +398,11 @@ extension View {
     }
 }
 
-enum RecoveryCopy {
-    static let screenshotTitle = "Screenshot Detected"
-}
-
 /// Warns after a screenshot of directly visible recovery material. It cannot
 /// undo the screenshot; the content's visibility is left unchanged.
 @MainActor
 private struct RecoveryScreenshotWarningModifier: ViewModifier {
+    @Environment(\.appTextBundle) private var bundle
     @StateObject private var session = RecoveryScreenshotSession()
     @State private var presentedWarning: RecoveryScreenshotSession.Warning?
     let onScreenshot: @MainActor () -> Void
@@ -410,11 +414,9 @@ private struct RecoveryScreenshotWarningModifier: ViewModifier {
             .onDisappear { session.stop(); presentedWarning = nil }
             .onChange(of: session.warning) { _, warning in presentedWarning = warning }
             .alert(item: $presentedWarning) { warning in
-                Alert(
-                    title: Text(RecoveryCopy.screenshotTitle),
-                    message: Text("The screenshot may contain your recovery phrase or some of its words. Delete it from Photos, Recently Deleted and any synced copies, and keep a written backup offline."),
-                    dismissButton: .default(Text("OK")) { session.acknowledge(warning) }
-                )
+                screenshotAlert(bundle: bundle, message: "The screenshot may contain your recovery phrase or some of its words. Delete it from Photos, Recently Deleted and any synced copies, and keep a written backup offline.") {
+                    session.acknowledge(warning)
+                }
             }
     }
 }

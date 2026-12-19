@@ -47,7 +47,7 @@ for a release is recorded in that release's `release-manifest.json`).
 ```bash
 git clone https://github.com/bitbill/bittool-signer-ios
 cd bittool-signer-ios
-git checkout v1.3.0            # or whichever tag or commit you are checking
+git checkout --detach refs/tags/1.3.1
 cd engine
 npm ci --ignore-scripts        # exact versions from the lockfile, no install hooks
 npm run build
@@ -103,11 +103,18 @@ can check out — and then writes:
   to exist on the release machine;
 - `clean-install.log` and `clean-build.log`: the full output of that rebuild.
 
-To check it, run the same thing yourself on the same tag and compare the two files:
+For 1.3.1 (build 6), the annotated tag records both SHA-256 digests. From the clean repository root, run
 
 ```bash
-diff release/SHA256SUMS.txt their-SHA256SUMS.txt
+git tag -l -n99 1.3.1
+git rev-parse 'refs/tags/1.3.1^{commit}'
+shasum -a 256 BitToolSigner/Resources/signer.js release/SHA256SUMS.txt
+shasum -a 256 -c release/SHA256SUMS.txt
 ```
+
+Compare the commit with `commit` in `release/release-manifest.json` and the digests with
+the tag annotation. The manifest should report `reproduced: true`. The annotation is
+an unsigned reference. Preserve a trusted copy of the commit ID for future checks.
 
 ## Step 4: do not stop at hashes — read the code
 
@@ -120,7 +127,8 @@ proves nothing about whether that source is safe. These are the places worth you
 | Signing plans and signing bytes (what you are actually signing) | `engine/src/resolver.js`, `engine/src/keys.js` |
 | Recovery phrase encryption at rest | `BitToolSigner/Core/VaultCrypto.swift`, `WalletVault.swift` |
 | Password authorization and session invalidation | `BitToolSigner/Models/AppStore.swift` |
-| The claim that it never goes online | grep the repository for `URLSession`, `Network`, `CFNetwork`, and run `otool -L` on a build product (neither CFNetwork nor Network.framework should appear) |
+| Offline operation | Inspect [NetworkSafety.swift](../BitToolSigner/Services/NetworkSafety.swift) for passive path observation. Expect Network.framework in `otool -L`. Review all uses of `URLSession`, `NWConnection`, sockets, web views, JavaScript bridges and third-party code for actual communication. Check traffic separately on a device. Linking a framework alone cannot establish offline behaviour. |
+| Dice entropy | Inspect [DiceRolls.swift](../BitToolSigner/Core/DiceRolls.swift) and run the [offline test vectors](Dice.md). |
 
 The review text the engine produces is **English only**, deliberately: that text is covered
 by the request fingerprint and has to be reproduced byte for byte when the engine is

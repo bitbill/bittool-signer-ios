@@ -35,6 +35,16 @@ if (!main && process.env.REVIEW_TEXT_DIR) {
     add('title', r.title);
     r.warnings.forEach(w => add('warning', w));
     add('action', d.action);
+    if (d.attached) add('label', d.attached.label);
+    for (const intent of d.intents ?? []) {
+      add('action', intent.action);
+      if (intent.conditional) add('label', 'Conditional');
+      for (const row of intent.rows) {
+        add('label', row.label);
+        if (row.valueKey) add('action', row.value);
+        if (row.symbol && /^[a-z][a-z ]*$/.test(row.symbol)) add('symbol', row.symbol);
+      }
+    }
     if (!theirs) add('headline', d.headline);
     add('counterpartyLabel', d.counterpartyLabel);
     add('note', d.note);

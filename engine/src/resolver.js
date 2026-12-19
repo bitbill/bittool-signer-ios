@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { getAddress } from 'ethers/address';
 import { RawPSBTV0, RawPSBTV2 } from '@scure/btc-signer/psbt.js';
 import { parseBitcoin, signBitcoin, bitcoinKeyMatchesInput, bitcoinDisplay, bitcoinSummary, highFeeWarning } from './bitcoin.js';
-import { p2wpkh, p2pkh, p2sh, p2tr } from '@scure/btc-signer';
+import { verifiedBitcoinChange } from './bitcoin-change.js';
 import { parseEVM, signEVM } from './evm.js';
 import { parseSolana, signSolana } from './solana.js';
 import { parseTron, signTron } from './tron.js';
@@ -58,6 +58,20 @@ function bitcoinMatches(request,parsed,wallets) {
   const found=[];
   for(const wallet of wallets){
     const targets=[];
+    if (parsed.multisig) {
+      // Only a local BIP48 account in the verified policy can sign. The
+      // complete recomputed script proves the path even without PSBT hints.
+      const member = wallet.publicIndex.bitcoinPublicNodes.find(n => n.scriptProfile === 'multisig-native');
+      if (!parsed.multisig.xpubs.includes(member.xpub)) continue;
+      for (const [inputIndex, path] of parsed.multisig.inputPaths.entries()) {
+        const key = publicAt(wallet, 'bitcoin', path);
+        check(key && bitcoinKeyMatchesInput(parsed, inputIndex, key.publicKey), 'SIGNER', 'Signing key does not satisfy the committed input script.');
+        const target = unsignedBitcoinTarget(parsed, { ...key, inputIndex });
+        if (target) targets.push(target);
+      }
+      if (targets.length) found.push({wallet, targets});
+      continue;
+    }
     for(const selector of parsed.selectors){
       if(selector.masterFingerprint.toLowerCase()!==wallet.publicIndex.masterFingerprint.toLowerCase())continue;
       const key=publicAt(wallet,'bitcoin',selector.path);
@@ -109,44 +123,20 @@ function singleMatches(request,parsed,wallets) {
   }
   return {found};
 }
-const pathText=path=>'m/'+path.map(i=>(i&0x7fffffff)+(i>=0x80000000?"'":'')).join('/');
-function singleSigScript(profile,publicKey){
-  if(profile==='native')return p2wpkh(publicKey).script;
-  if(profile==='nested')return p2sh(p2wpkh(publicKey)).script;
-  if(profile==='legacy')return p2pkh(publicKey).script;
-  if(profile==='taproot')return p2tr(publicKey.slice(1)).script;
-  return undefined;
-}
-/** Outputs whose script is re-derived from a signing wallet's registered single-sig
- * public keys. PSBT derivation data only nominates candidates; the output script
- * must equal the script built from our own key, so labels alone prove nothing. */
-function verifiedBitcoinChange(parsed,found){
-  const change=new Map();
-  for(let i=0;i<parsed.tx.outputsLength;i++){
-    const output=parsed.tx.getOutput(i);
-    const candidates=[...(output.bip32Derivation??[]).map(([pub,der])=>({pub,der})),...(output.tapBip32Derivation??[]).map(([pub,d])=>({pub,der:d.der}))];
-    for(const {pub,der} of candidates){
-      const fingerprint=der.fingerprint.toString(16).padStart(8,'0'),path=pathText(der.path);
-      for(const {wallet} of found){
-        if(fingerprint!==wallet.publicIndex.masterFingerprint.toLowerCase())continue;
-        const key=publicAt(wallet,'bitcoin',path);
-        if(!key||!samePublicKey(bytesToHex(pub),key.publicKey))continue;
-        const script=singleSigScript(key.profile,hexToBytes(key.publicKey,33));
-        if(script&&equal(script,output.script))change.set(i,{walletId:wallet.localWalletId,path});
-      }
-    }
-  }
-  return change;
-}
 function withVerifiedChange(parsed,found){
   const change=verifiedBitcoinChange(parsed,found);
   if(!change.size)return parsed.review;
   const fields=[...parsed.review.fields];
-  for(const [index,{path}] of change){
+  for(const [index,path] of change){
     const at=fields.findIndex(f=>f.label===`Output ${index+1}`);
-    fields.splice(at+1,0,field(`Output ${index+1} ownership`,`Returns to the signing wallet (verified from its public key, ${path})`));
+    const ms = parsed.multisig;
+    const ownership = ms ? `P2WSH · ${ms.order}(${ms.threshold}/${ms.xpubs.length}) · ${path}` : path;
+    fields.splice(at+1,0,field(`Output ${index+1} ownership`,ownership));
   }
-  const warnings=parsed.review.warnings.map(w=>w.startsWith('Every output is shown.')?'Every output is shown. Outputs marked as returning to your wallet were verified from the signing wallet’s own public keys.':w);
+  const notice = parsed.multisig
+    ? 'Change uses the same multisig accounts, threshold and ordering rule as the inputs. Verify every output.'
+    : 'Every output is shown. Outputs marked as returning to your wallet were verified from the signing wallet’s own public keys.';
+  const warnings=parsed.review.warnings.map(w=>w.startsWith('Every output is shown.') ? notice : w);
   // The fee rule compares the fee against what is actually being sent, which
   // is only known now: an output coming back to this wallet is not a payment,
   // and counting it would hide a fee that dwarfs the real one. Change only
@@ -234,12 +224,13 @@ export function signPlanTask({request,plan,taskId,mnemonic,passphrase,seed,previ
   const parsed=PARSERS[request.chain](request,signerContext(request.chain,task));check(digestOf(parsed,request)===plan.signingBytesDigest,'INTEGRITY','Signing bytes changed after review');
   // The interface asks for the acknowledgement on the same rule; the engine is the
   // last line, so it holds the rule itself rather than trusting that it was asked.
-  if(['partiallyDecoded','opaque'].includes(parsed.review.decodeStatus)||parsed.review.riskLevel==='high')check(riskAcknowledged===true,'RISK','Confirm this request’s decoding risks before signing');
+  if(['partiallyDecoded','opaque'].includes(parsed.review.decodeStatus)||parsed.review.riskLevel==='high'||plan.review.riskLevel==='high')check(riskAcknowledged===true,'RISK','Confirm this request’s decoding risks before signing');
   const working=accumulatedRequest(request,previousResult,plan,parsed);
   return withSeedInput({mnemonic,passphrase,seed},(seedBytes,root)=>{
     check(seedWalletKeyId(root)===task.walletKeyId,'SIGNER','The decrypted wallet does not match the signing plan');
     const index=publicIndexFromSeed(seedBytes,root),resolved=resolveSigningPlan({request,wallets:[{localWalletId:task.localWalletId,publicIndex:index}]});
     check(resolved.status==='ready'&&resolved.tasks.length===1&&stable(resolved.tasks[0])===stable(task),'INTEGRITY','The signing targets do not match the request and decrypted wallet');
+    if (resolved.review.riskLevel === 'high') check(riskAcknowledged === true, 'RISK', 'Confirm this request’s decoding risks before signing');
     for(const target of task.targets)withKey(seedBytes,root,request.chain,target.path,(_key,pub)=>check(samePublicKey(target.publicKey,bytesToHex(pub)),'SIGNER','Decrypted public key differs from the approved key'));
     const result=SIGNERS[request.chain](working,seedBytes,root,task);
     return {...result,requestHash:plan.requestHash,planHash,taskId,completedTaskIds:[...(previousResult?.completedTaskIds??[]),taskId]};

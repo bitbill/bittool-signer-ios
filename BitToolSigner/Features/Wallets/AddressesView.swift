@@ -70,6 +70,7 @@ struct AddressesView: View {
         .task(id: listKey) { await reload() }
         .sheet(item: $selected) { account in
             AddressDetailSheet(account: account, title: title(for: account))
+                .networkBanner()
                 .presentationDetents([.large])
         }
     }

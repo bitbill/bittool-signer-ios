@@ -110,7 +110,7 @@ struct WalletDetailView: View {
         }
         .listStyle(.insetGrouped)
         .listBottomInset()
-        .navigationTitle(wallet?.name ?? "Wallet")
+        .navigationTitle(store.walletLabel(for: walletID))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sheet) { item in
             switch item {
@@ -134,14 +134,14 @@ struct WalletDetailView: View {
         } message: { Text(error ?? "") }
         .onChange(of: store.wallets) { _, _ in if wallet == nil { dismiss() } }
         .copiedToast($copied)
-        .statusToast("Password Changed", announcement: "Password changed", isPresented: $passwordChanged)
+        .statusToast("Password Changed", announcement: String(localized: "Password Changed", bundle: AppText.bundle), isPresented: $passwordChanged)
     }
 
     private var header: some View {
         VStack(spacing: 12) {
             WalletAvatar(identity: store.avatarIdentity(for: walletID), name: wallet?.name ?? "", size: 76)
             VStack(spacing: 4) {
-                Text(wallet?.name ?? "Wallet")
+                Text(store.walletLabel(for: walletID))
                     .font(.title2.weight(.bold))
                     .multilineTextAlignment(.center)
                 Button {
@@ -219,30 +219,48 @@ struct ChainRow: View {
     }
 }
 
-/// Under the Security heading, above Show Recovery Phrase: which backup the
-/// wallet comes from, as three ticks — BIP39 or SLIP-39, and Passphrase. It is
-/// information, not a control, so it is all grey. The three names are technical terms
-/// and stay as written in every language (Ownbit shows "(Passphrase)" the same
-/// way). A wallet saved before version 1.3.0 is BIP39, since nothing else could
-/// be imported then, but whether it has a passphrase is known only once its
-/// password has been entered; until then that box shows a dash.
+/// Read-only backup facts. A legacy wallet may still need its passphrase
+/// status backfilled. Wallets predating dice have no recorded generation method.
 struct BackupKindChecklist: View {
     let backup: WalletBackupFacts?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
 
     private var format: RecoveryPhraseKind { backup?.format ?? .bip39 }
 
+    // Imports and legacy wallets have no local record of a physical roll.
+    var diceChecked: Bool { backup?.generation == .dice }
+
     var body: some View {
-        HStack(spacing: 14) {
-            item("BIP39", checked: format == .bip39)
-            item("SLIP-39", checked: format == .slip39)
-            item("Passphrase", checked: backup?.hasPassphrase)
+        Group {
+            if typeSize >= .xxLarge {
+                ScrollView(.horizontal, showsIndicators: false) { row.fixedSize() }
+            } else {
+                row.minimumScaleFactor(0.7).allowsTightening(true)
+            }
         }
         .font(.caption)
-        // The section header already draws it grey, the same grey as "Security".
+        .lineLimit(1)
         .textCase(nil)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: format == .slip39 ? "SLIP-39" : "BIP39") + Text(verbatim: ", ") + passphraseDescription)
+        .accessibilityLabel(backupDescription)
         .accessibilityIdentifier("detail.backupKind")
+    }
+
+    // A single line of rich text scales the symbols and labels together.
+    private var row: Text {
+        let gap = Text(verbatim: "\u{2002}")
+        let items = item(Text(verbatim: "BIP39"), checked: format == .bip39) + gap
+            + item(Text(verbatim: "SLIP-39"), checked: format == .slip39) + gap
+            + item(Text(verbatim: "Passphrase"), checked: backup?.hasPassphrase) + gap
+            + item(Text("Dice"), checked: diceChecked)
+        return direction == .rightToLeft ? Text(verbatim: "\u{202B}") + items + Text(verbatim: "\u{202C}") : items
+    }
+
+    private var backupDescription: Text {
+        let description = Text(verbatim: format == .slip39 ? "SLIP-39" : "BIP39")
+            + Text(verbatim: ", ") + passphraseDescription
+        return diceChecked ? description + Text(verbatim: ", ") + Text("Physical Dice") : description
     }
 
     private var passphraseDescription: Text {
@@ -254,10 +272,11 @@ struct BackupKindChecklist: View {
     }
 
     /// `checked` nil: not known yet.
-    private func item(_ name: String, checked: Bool?) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: checked == true ? "checkmark.square.fill" : checked == false ? "square" : "minus.square")
-            Text(verbatim: name)
-        }
+    private func item(_ name: Text, checked: Bool?) -> Text {
+        let icon = checked == true ? "checkmark.square.fill" : checked == false ? "square" : "minus.square"
+        // Keep each checkmark with its own label in mixed Latin and Arabic text.
+        let isolate = direction == .rightToLeft ? "\u{2067}" : "\u{2066}"
+        return Text(verbatim: isolate) + Text(Image(systemName: icon)) + Text(verbatim: "\u{2009}")
+            + name + Text(verbatim: "\u{2069}")
     }
 }

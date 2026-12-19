@@ -15,7 +15,7 @@ struct LegalDocumentTests {
         let url = try #require(Bundle.main.url(forResource: document.resource, withExtension: "txt"),
                                "\(document.title) must ship with the app.")
         let text = try String(contentsOf: url, encoding: .utf8)
-        let version = document == .terms ? "1.2" : "1.1"
+        let version = document == .terms ? "1.3" : "1.2"
         #expect(text.hasPrefix(document.title + "\nVersion \(version) · Effective "))
         let addresses = text.matches(of: /https?:\/\/[^\s]+/).map { String($0.output) }
         #expect(Set(addresses).isSubset(of: ["https://bittool.com/signer"]), "Only our own contact address may appear: \(addresses)")
@@ -43,7 +43,7 @@ struct LegalDocumentTests {
     @Test func privacyPolicyDescribesWhatTheAppActuallyDoes() throws {
         let url = try #require(Bundle.main.url(forResource: LegalDocument.privacy.resource, withExtension: "txt"))
         let text = try String(contentsOf: url, encoding: .utf8)
-        for claim in ["no networking code", "Clear Activity", "two minutes", "Secure Enclave", "excluded from iCloud"] {
+        for claim in ["NWPathMonitor", "makes no network requests", "never saves or transmits the rolls", "Clear Activity", "two minutes", "Secure Enclave", "excluded from iCloud"] {
             #expect(text.contains(claim), "The policy should still say: \(claim)")
         }
     }

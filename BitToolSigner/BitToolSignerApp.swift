@@ -5,6 +5,7 @@ struct BitToolSignerApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store: AppStore
     @StateObject private var access: AppAccessController
+    @StateObject private var network = NetworkSafety()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("language") private var language = AppLanguage.system.rawValue
@@ -33,12 +34,15 @@ struct BitToolSignerApp: App {
                 .appLanguage(AppLanguage.current(language))
                 .environmentObject(store)
                 .environmentObject(access)
+                .environmentObject(network)
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .onChange(of: appearance, initial: true) { _, value in
                     appDelegate.privacyShield.style = UIUserInterfaceStyle(appearance: value)
                 }
+                .onAppear { network.start() }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { store.suspend(); access.didEnterBackground() }
+                    if phase == .background { network.stop(); store.suspend(); access.didEnterBackground() }
+                    if phase == .active { network.start() }
                     if phase == .active { access.willEnterForeground() }
                 }
         }

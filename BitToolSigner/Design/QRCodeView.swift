@@ -95,18 +95,23 @@ struct QRCodeView: View {
         .frame(maxWidth: .infinity)
         .task(id: frames) {
             guard renderedFrames != frames else { return }
-            index = 0
+            index = 0; paused = false
             let rendered = await QRRenderer.images(for: frames)
             guard !Task.isCancelled else { return }
             images = rendered; renderedFrames = frames
         }
-        .task(id: frames.count) {
+        .task(id: Playback(frameCount: frames.count, interval: interval)) {
             guard frames.count > 1 else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
                 if !paused && ready { index = (index + 1) % max(1, images.count) }
             }
         }
+    }
+
+    private struct Playback: Equatable {
+        let frameCount: Int
+        let interval: Duration
     }
 }
 

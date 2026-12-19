@@ -25,8 +25,8 @@ struct RootView: View {
             switch stage {
             case .loading: LaunchView()
             case .failed: LoadFailureView()
-            case .welcome: WelcomeView().transition(.opacity)
-            case .main: MainTabView().transition(.opacity)
+            case .welcome: WelcomeView().networkBanner().transition(.opacity)
+            case .main: MainTabView().networkBanner().transition(.opacity)
             }
             if isSceneCaptured || scenePhase != .active {
                 PrivacyShieldView(captured: isSceneCaptured).transition(.identity)

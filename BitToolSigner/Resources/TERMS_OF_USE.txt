@@ -1,5 +1,5 @@
 Terms of Use
-Version 1.2 · Effective 1 December 2026
+Version 1.3 · Effective 18 December 2026
 
 ## 1. This agreement
 These terms are an agreement between you and BITTOOL PTE. LTD. ("we", "us"), a company incorporated in Singapore and the publisher of the BitTool Signer app ("BitTool Signer", "the app"). By installing or using BitTool Signer you accept them. If you do not accept them, do not use the app.
@@ -16,7 +16,7 @@ BitTool Signer is an offline signing app for your own cryptocurrency keys. It cr
 
 - BitTool Signer is not a bank, exchange, broker, custodian, wallet service or money transmitter.
 - We never hold, control or have access to your keys, recovery phrase, passwords or funds, at any time.
-- The app makes no network connections. It cannot check balances, broadcast transactions, or reverse, freeze or recover anything for you.
+- The app checks the local network status reported by iOS to warn you. The app makes no network connections. It cannot check balances, broadcast transactions, or reverse, freeze or recover anything for you.
 - Whether a transaction is sent and confirmed depends entirely on the other wallet you use and on the blockchain network.
 - We operate no service behind the app, so there is nothing for us to suspend, restore or compensate from.
 
@@ -34,6 +34,7 @@ You are solely responsible for your keys, your device and everything you choose 
 - Write down your recovery phrase — for a wallet imported from a SLIP-39 backup, the words of that backup — and store it safely, together with any passphrase you set: a BIP39 passphrase, or a SLIP-39 passphrase that opens a Trezor hidden wallet. The words alone will not restore a wallet that has one. The recovery QR code in the app, and for a BIP39 phrase the recovery cards, are the same secret in another form, and protect it in the same way.
 - Choose a password you will remember. Nobody, including us, can reset it or open that wallet file without it. Your coins are not lost if you forget it, as long as you still have the recovery phrase: delete the wallet and import it again.
 - When you import a backup made by another wallet or device, check that the addresses BitTool Signer shows are the ones you expect before you rely on them or receive funds. The app derives accounts on standard paths; another wallet may have used others.
+- If you choose dice, use fresh rolls of a fair physical die. Anyone who knows your sequence can reproduce your recovery phrase.
 - Check every address, amount, network and request on screen before you sign, and compare them in the other wallet. A signature cannot be taken back.
 - Keep your device, its passcode and its backups secure, and keep its operating system up to date. Do not use the app on a jailbroken device, or on a device anyone else can reach.
 - Use BitTool Signer only with keys you are entitled to use, only for lawful purposes, and only where the law allows you to.
@@ -123,4 +124,4 @@ support@bittool.com
 
 https://bittool.com/signer
 
-BitTool Signer has no networking code, so nothing here can send a message for you. Write to that address from another device. We can answer questions about the app; we can never recover a wallet, a phrase or a transaction.
+BitTool Signer cannot send a message for you. Write to that address from another device. We can answer questions about the app; we can never recover a wallet, a phrase or a transaction.

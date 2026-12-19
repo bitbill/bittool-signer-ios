@@ -3,6 +3,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { base58 } from '@scure/base';
 import { check, fail, field, reviewResult, fromBase64, toBase64, bytesToHex, Reader, concat, short, decimal, text, utf8, equal, hexToBytes } from './util.js';
 import { describeContract } from './known-contracts.js';
+import { swapInstruction } from './clear-solana.js';
+import { intentFields, tokenQuantity } from './intent.js';
 import { lookupToken } from './token-registry.js';
 import { PATHS, withKey } from './keys.js';
 const SYSTEM='11111111111111111111111111111111';
@@ -276,7 +278,7 @@ function decodeCore(a,data,signers){
   if(extras.length){o.high('HIGH RISK: Additional accounts are passed to Core plugin adapters (for example lifecycle hooks or oracles). Their programs are not decoded and cannot be checked offline.');o.partial();}
   return o;
 }
-function instruction(program,a,data,signers){
+function instruction(program,a,data,signers,writable){
   const r=new Reader(data),fields=[field('Program',program)],warnings=[],movements=[],extra={};let asset,riskLevel='normal',decodeStatus='fullyDecoded';
   const programName=MARKETPLACES[program]??NFT_PROGRAMS[program];if(programName)fields.push(field('Program name',programName));
   // The bundled library names programs this file does not decode itself; a
@@ -292,6 +294,12 @@ function instruction(program,a,data,signers){
     if(programName)extra.named=true;r.pos=data.length;decodeStatus='opaque';riskLevel='high';};
   const count=(n)=>check(a.length===n,'INSTRUCTION','Unexpected number of instruction accounts.');
   const tokenCount=(n,unbounded=false)=>check(a.length>=n&&(unbounded||a.length<=n+11),'INSTRUCTION','Invalid token signer accounts.');
+  const swap = swapInstruction(program,a,data,signers,writable,TOKEN,TOKEN2022);
+  if (swap) {
+    const {warnings: notices, ...intent} = swap;
+    fields.push(...intentFields([intent]), field('Accounts',a.join('\n')),field('Exact instruction bytes',bytesToHex(data)));
+    return {fields,warnings:notices,movements,decodeStatus:'partiallyDecoded',riskLevel:'high',swap:intent};
+  }
   if(program===SYSTEM){const opcode=r.u32();if(opcode===2){count(2);const lamports=r.u64();fields.push(field('Action','Transfer SOL'),field('Source',a[0]),field('Recipient',a[1]),field('Amount (SOL)',decimal(lamports,9)));movements.push({amount:decimal(lamports,9),symbol:'SOL',to:a[1],label:'To'});}
     else if(opcode===0){count(2);const lamports=r.u64(),space=r.u64(),owner=base58.encode(r.take(32));fields.push(field('Action','Create account'),field('Payer',a[0]),field('New account',a[1]),field('Funding (SOL)',decimal(lamports,9)),field('Allocated bytes',space),field('Account owner program',owner));
       if(lamports>0n)movements.push({amount:decimal(lamports,9),symbol:'SOL',to:a[1],label:'New account'});
@@ -318,6 +326,13 @@ function instruction(program,a,data,signers){
       const mint=(checked&&(transfer||approve))?a[1]:([7,14].includes(opcode)?a[0]:([8,15].includes(opcode)?a[1]:undefined));
       if(mint){asset=lookupToken('solana',undefined,mint,amount,program);if(asset){if(checked)check(asset.decimals===decimals,'TOKEN_METADATA','Instruction decimals disagree with the local registry for this mint.');fields.push(field('Asset',asset.name+' ('+asset.symbol+')'),field('Amount ('+asset.symbol+')',asset.displayAmount));}}
       else warnings.push('Mint is not included in this unchecked instruction. Token-account addresses cannot establish asset identity or decimals offline.');
+      if (approve) {
+        const delegate = a[checked ? 2 : 1];
+        extra.allowance = {action, rows:[
+          tokenQuantity('Allowance',amount,'solana',undefined,isLookup(mint) ? undefined : mint,undefined,program),
+          field('Source token account',a[0]),field('Delegate',delegate)
+        ]};
+      }
       if(burn){
         const shown=asset?asset.displayAmount:checked?decimal(amount,decimals):String(amount);
         const unit=asset?asset.symbol:checked?(shown==='1'?'token':'tokens'):(amount===1n?'raw unit':'raw units');
@@ -404,8 +419,8 @@ function instruction(program,a,data,signers){
 }
 /** Decodes one instruction, or shows it as raw bytes when an account it needs to
  * derive from comes from a lookup table. Any other refusal still refuses. */
-function decodeOrRaw(program,accounts,data,signers){
-  try{return instruction(program,accounts,data,signers);}
+function decodeOrRaw(program,accounts,data,signers,writable){
+  try{return instruction(program,accounts,data,signers,writable);}
   catch(error){
     if(error?.code!=='LOOKUP_TABLE')throw error;
     return {fields:[field('Program',program),field('Instruction data','0x'+bytesToHex(data))],
@@ -511,6 +526,8 @@ export function parseSolana(request){
   check(keyCount+lookedUp.length<=256,'LIMIT','Too many Solana accounts.');
   check(new Set(lookedUp.map(a=>a.table+'/'+a.index+'/'+a.writable)).size===lookedUp.length,'LOOKUP_TABLE','An address lookup table loads the same entry twice.');
   keys.push(...lookedUp.map(lookupLabel));
+  const writableKeys = new Set(keys.filter((_,i) => i < required ? i < required - readonlySigned
+    : i < staticCount ? i < staticCount - readonlyUnsigned : lookedUp[i-staticCount].writable));
   const fields=[field('Network','Solana'),field('Network context','Network context not included in message bytes'),field('Derivation path',request.path??'Provided by matched signing plan'),field('Message version',version),field('Fee payer',keys[0]),field('Recent blockhash / durable nonce',blockhash),field('Required signers',keys.slice(0,required).join('\n'))];const warnings=['Blockhash freshness, network identity, account state and base network fee cannot be verified offline.'];
   if(tables.length){
     fields.push(field('Address lookup tables',tables.map(t=>`${t.table} (${t.writable.length} writable, ${t.readonly.length} read-only)`).join('\n')),
@@ -521,13 +538,14 @@ export function parseSolana(request){
   instructions.forEach((ix,i)=>{check(ix.programIndex<keys.length&&ix.indexes.every(k=>k<keys.length),'MESSAGE','Instruction refers to an unresolved account.');check(ix.programIndex>=required,'MESSAGE','Program account cannot be a required signer.');const program=keys[ix.programIndex],accounts=ix.indexes.map(k=>keys[k]);
     // A program loaded through a lookup table has no identity here, so nothing
     // about what it does can be stated: it is shown as raw bytes, never guessed at.
-    const d=isLookup(program)?{fields:[field('Program','Loaded from an address lookup table; this device cannot tell which program it is'),field('Instruction data','0x'+bytesToHex(ix.data))],warnings:['HIGH RISK: This instruction calls a program whose address is in a lookup table. BitTool Signer cannot read that table, so it cannot say what this program is or what it does.'],decodeStatus:'opaque',riskLevel:'high',movements:[]}:decodeOrRaw(program,accounts,ix.data,signers);Object.assign(d,{program,accounts,bytes:ix.data,notes:[]});decoded.push(d);
+    const d=isLookup(program)?{fields:[field('Program','Loaded from an address lookup table; this device cannot tell which program it is'),field('Instruction data','0x'+bytesToHex(ix.data))],warnings:['HIGH RISK: This instruction calls a program whose address is in a lookup table. BitTool Signer cannot read that table, so it cannot say what this program is or what it does.'],decodeStatus:'opaque',riskLevel:'high',movements:[]}:decodeOrRaw(program,accounts,ix.data,signers,writableKeys);Object.assign(d,{program,accounts,bytes:ix.data,notes:[]});decoded.push(d);
     if(program===SYSTEM&&i===0&&ix.data.length>=4&&new DataView(ix.data.buffer,ix.data.byteOffset,4).getUint32(0,true)===4)d.notes.push('This transaction uses a durable nonce, so it does not expire. It can be submitted until the nonce account advances.');
     if(program===COMPUTE){check(!seenCompute.has(ix.data[0]),'FEE','Duplicate compute budget instruction.');seenCompute.add(ix.data[0]);const dr=new Reader(ix.data);const op=dr.u8();if(op===2)computeLimit=BigInt(dr.u32());if(op===3)computePrice=dr.u64();}});
   // Token recipients: a same-transaction ATA Create/CreateIdempotent (j < i) fails unless the destination is owned by
   // that wallet for that mint, so the wallet is proven at instruction j. It is trusted only when nothing between j and i
   // can re-own or close the account and no opaque instruction (which could CPI anything) is present.
-  const anyOpaque=decoded.some(d=>d.decodeStatus==='opaque'),folded=new Set();
+  const swaps=decoded.filter(d=>d.swap);
+  const anyOpaque=decoded.some(d=>d.decodeStatus==='opaque'||d.swap),folded=new Set();
   const ataBefore=(i,account)=>{for(let j=i-1;j>=0;j--)if(decoded[j].ata?.ata===account)return j;return -1;};
   decoded.forEach((d,i)=>{
     if(d.nftTransfer){const t=d.nftTransfer,j=ataBefore(i,t.destination),x=decoded[j]?.ata;if(x&&x.owner===t.owner&&x.mint===t.mint&&x.tokenProgram===t.tokenProgram)folded.add(j);}
@@ -600,7 +618,7 @@ export function parseSolana(request){
   // transfer beside a permission change ("… and 1 transfer"). Burns beside
   // transfers alone keep the burn headline, which already names both.
   const transfers=movements.filter(m=>!m.destroys);
-  const kinds=[controls.length&&'P',burns.length&&'B',transfers.length&&'F',undecoded&&'U'].filter(Boolean).join('+');
+  const kinds=[controls.length&&'P',burns.length&&'B',(transfers.length||swaps.length)&&'F',undecoded&&'U'].filter(Boolean).join('+');
   const COMBINED={
     'P+F':'Changes permissions and moves funds · review each below',
     'P+B':'Changes permissions and destroys assets · review each below',
@@ -633,6 +651,22 @@ export function parseSolana(request){
   // The marketplace name stands in for its own undecoded instruction, never for
   // another program's: beside one of those, the undecoded headline above stays.
   if(markets.length){display.action='NFT marketplace action';if(!hint&&movements.length<=1&&!undecodedDisplay)display.headline=markets.join(' + ')+' · not decoded';}
+  if (swaps.length || decoded.some(d=>d.allowance)) {
+    // Preserve the order of transfers relative to swaps, and never displace
+    // the existing warnings about a separate approval, burn or opaque action.
+    display.intents = decoded.flatMap(d => {
+      if (d.swap) return [d.swap];
+      if (d.allowance) return [d.allowance];
+      if (d.decodeStatus === 'opaque') return [{action:'Not decoded',rows:[field('Program',d.program)]}];
+      return d.movements.filter(m=>!m.destroys).map(m=>({
+        action:'Transfer', rows:[{label:'Amount',value:m.amount,symbol:m.symbol},...(m.to?[field(m.label??'To',m.to)]:[])]
+      }));
+    });
+    if (swaps.length && !controls.length && !markets.length && !burns.length && !undecodedDisplay) {
+      display.action = substantive.length===1 ? 'Swap' : 'Swap with other actions';
+      for (const k of ['amount','symbol','headline','counterparty','counterpartyLabel']) delete display[k];
+    }
+  }
   if(!display.headline)delete display.headline;display.fee=decimal(baseFee+priorityFee,9)+' SOL max';
   // The Activity summary keeps the amount when one transfer accompanies the change,
   // and names a burn as a burn: only real transfers are counted as transfers.
@@ -640,7 +674,8 @@ export function parseSolana(request){
   const alsoMoved=burned+(transfers.length===1?` and 1 transfer of ${transfers[0].amount} ${transfers[0].symbol}`:transfers.length?` and ${transfers.length} transfers`:'');
   const summary=controls.length?(controls.length===1?controls[0].summary:controls.length+' permission changes')+alsoMoved:burns.length?`Burn ${burnGroups.slice(0,3).map(burnTotal).join(' + ')}`+(burnGroups.length>3?` and ${burnGroups.length-3} more assets`:'')+(rest?` and ${rest} transfer${rest>1?'s':''}`:''):markets.length&&!movements.length?'NFT marketplace action (not decoded)':single?(hint?.summary??`${single.amount} ${single.symbol}`):movements.length>1?`${movements.length} transfers`:instructions.length===1?(actions[0]?.action??'1 instruction'):`${instructions.length} instructions`;
   // The Activity record says the same as the headline: what was decoded, and that something was not.
-  const fullSummary=undecodedDisplay?summary+` and ${undecoded} undecoded instruction${undecoded>1?'s':''}`:summary;
+  const activity=swaps.length ? (substantive.length===1 ? 'Swap' : 'Swap with other actions · '+summary) : summary;
+  const fullSummary=undecodedDisplay?activity+` and ${undecoded} undecoded instruction${undecoded>1?'s':''}`:activity;
   // The contract notice, as for EVM and TRON: which program this transaction hands
   // control to. The first top-level program the bundled library does not list; or,
   // when every one is listed, the first that is not infrastructure (System, Token,
@@ -651,7 +686,7 @@ export function parseSolana(request){
     .map(program=>describeContract('solana',undefined,program,'contract'));
   const contract=described.find(c=>!c.known)??described.find(c=>c.category!=='infra');
   const title=instructions.length===1&&actions[0]?.action==='proposal approve'?'Approve a multisig proposal':'Sign Solana transaction';
-  const asset=single&&assets.length===1&&single.symbol===assets[0].symbol?assets[0]:undefined;
+  const asset=!swaps.length&&single&&assets.length===1&&single.symbol===assets[0].symbol?assets[0]:undefined;
   return {bytes,keys,required,signatures,signingBytesDigest:bytesToHex(sha256(bytes)),review:reviewResult(request,title,fullSummary,fields,[...new Set(warnings)],{decodeStatus,riskLevel,network:NETWORK,display,...(asset?{asset}:{}),...(contract?{contract}:{})})};
 }
 export function signSolana(request,seed,root,task){const p=parseSolana(request),target=task?.targets?.[0],path=target?.path??request.path??PATHS.solana;if(task)check(task.targets?.length===1,'SIGNER','A Solana task requires one signer.');return withKey(seed,root,'solana',path,(key,pub)=>{const address=base58.encode(pub);if(target?.publicKey)check(equal(pub,hexToBytes(target.publicKey,32)),'SIGNER','Solana task key differs from the decrypted wallet.');if(target?.address)check(address===target.address,'SIGNER','Solana task address mismatch.');if(request.address)check(address===request.address,'SIGNER','Requested Solana signer does not match this wallet.');const slot=p.keys?p.keys.slice(0,p.required).indexOf(address):-1;if(p.keys){check(slot>=0,'SIGNER','This wallet is not a required signer in the transaction.');if(target)check(target.signerSlot===slot,'SIGNER','Solana signer slot differs from the signing task.');}const sig=ed25519.sign(p.bytes,key);check(ed25519.verify(sig,p.bytes,pub),'SIGNATURE','Signature verification failed.');const result={chain:'solana',requestHash:p.review.requestHash,address,publicKey:bytesToHex(pub),signature:bytesToHex(sig)};if(p.keys){const signatures=p.signatures.map(s=>s?fromBase64(s,64):new Uint8Array(64));check(signatures[slot].every(b=>b===0),'SIGNATURE','This Solana signer slot is already populated.');signatures[slot]=sig;result.signatures=signatures.map(toBase64);result.serializedTransaction=toBase64(concat(short(p.required),...signatures,p.bytes));result.signerIndex=slot;}return result;});}

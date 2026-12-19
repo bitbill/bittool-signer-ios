@@ -29,19 +29,31 @@ struct SessionTests {
         #expect(index.raw["solanaAccounts"] == nil)
         #expect(index.raw["version"] as? Int == 1)
 
-        // Wallet-level pairing reads only this public index: the four BTC script xpubs, EVM, TRON and the three Solana addresses.
+        // Wallet-level pairing reads only this public index, including the BIP48 cosigner.
         let pairing = try await store.walletPairing(walletID: wallet.id)
         // An animated multi-part QR: every frame carries its sequence number.
         #expect(pairing.frames.count >= 2, "The wallet-level QR is animated: \(pairing.frames.count) frame(s).")
         #expect(pairing.frames.allSatisfy { $0.hasPrefix("UR:BYTES/") })
-        // Four Bitcoin script types plus EVM and TRON carry an xpub each; the
+        // Five Bitcoin accounts plus EVM and TRON carry an xpub each; the
         // three Solana presets ship as addresses, because Solana has none.
-        #expect(pairing.json.components(separatedBy: "\"xpub\"").count - 1 == 6)
+        let payload = try #require(JSONSerialization.jsonObject(with: Data(pairing.json.utf8)) as? [String: Any])
+        let accounts = try #require(payload["accounts"] as? [[String: Any]])
+        #expect(payload["btcMsXpub"] == nil)
+        #expect(accounts.count == 8)
+        #expect(accounts.compactMap { $0["xpub"] as? String }.count == 7)
         #expect(pairing.json.components(separatedBy: "\"address\"").count - 1 == 3)
         for path in ["m/84'/0'/0'", "m/86'/0'/0'", "m/49'/0'/0'", "m/44'/0'/0'"] {
             #expect(pairing.json.contains(path), "\(path) is exported")
         }
-        #expect(!pairing.json.contains("m/48'"), "Multisig profiles stay out of the pairing.")
+        let nodes = try #require(index.raw["bitcoinPublicNodes"] as? [[String: Any]])
+        let cosigner = try #require(nodes.first { $0["originPath"] as? String == "m/48'/0'/0'/2'" })
+        let msXpub = try #require(cosigner["xpub"] as? String)
+        let ms = try #require(accounts.first { $0["chain"] as? String == "btc-ms" })
+        #expect(ms["accountPath"] as? String == "m/48'/0'/0'/2'")
+        #expect(ms["script"] as? String == "p2wsh")
+        #expect(ms["xpub"] as? String == msXpub)
+        #expect(pairing.bitcoinMultisig?.xpub == msXpub)
+        #expect(pairing.bitcoinMultisig?.accountPath == "m/48'/0'/0'/2'")
         #expect(pairing.json.contains("m/44'/501'/0'/0'") && !pairing.json.contains("m/44'/501'/1'/0'"))
         #expect(pairing.firstAddresses.map(\.chain) == ["btc", "btc", "btc", "btc", "evm", "tron", "sol", "sol", "sol"])
         // Every line needs its own identity and its own address: keying on the

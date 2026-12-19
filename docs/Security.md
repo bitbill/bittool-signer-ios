@@ -1,4 +1,4 @@
-# BitTool Signer v1.0.0 security design
+# BitTool Signer security design
 
 > Revision 2 (2026-09-21 overhaul). The app has not shipped, so this revision uses new storage formats (vault v2, authenticated public files) without migration of earlier development data.
 
@@ -104,13 +104,15 @@ An internal review of this revision found and fixed the following. Each engine i
 | F9 | Vaults authenticate the exact stored header bytes (vault format 2). |
 | F17 | Public wallet files are HMAC-authenticated with a Keychain key. |
 
-Bitcoin change is recognised only for outputs whose scripts are re-derived from the signing wallet's own public keys, never from PSBT metadata alone.
+Bitcoin change requires a reconstructed output script. The [BIP48 policy](Bitcoin-Change.md) must also reconstruct every funding output and include the signing account. An untrusted PSBT label cannot establish ownership. The wallet-level identity signature does not bind the new cosigner key. Check that key separately.
 
 ## Device and UI boundaries
 
 The app revokes authorization immediately on entering the background, regardless of App Lock's grace period. A native privacy window covers every presented sheet while inactive, backgrounded or captured. A separate lower authentication window preserves existing navigation and modal routes behind App Lock. Unlocking app access does not produce a signing authorization.
 
-Setup retains an unfinished mnemonic and BIP39 passphrase in process memory only. Backgrounding clears passwords and backup-question selections, conceals the full phrase and discards decrypted saved-wallet backups. Restore text and verification choices remain visible after returning. Closing setup or terminating the process discards its draft.
+The optional [dice method](Dice.md) accepts only physical rolls and uses CryptoKit SHA-256, followed by the existing BIP39 engine. It does not mix in system randomness. The system RNG still protects vault keys, salts, nonces and the backup challenge. The digit buffer stays in memory while the setup session is alive. Suspension conceals the digits and revokes confirmation. Generation, going back, cancelling setup or taking a screenshot during entry clears the buffer. After generation, the phrase and setup step remain in memory across suspension, just as for system-generated phrases. Suspension conceals the phrase and clears verification answers and wallet passwords. Closing the flow discards the draft. Swift strings, transient UI copies and JavaScript memory cannot be guaranteed to be zeroized.
+
+For both creation methods and for restore, setup retains an unfinished mnemonic and BIP39 passphrase in process memory only. Backgrounding clears passwords and backup-question selections, conceals the full phrase and discards decrypted saved-wallet backups. Restore text and verification choices remain visible after returning. Closing setup or terminating the process discards its draft.
 
 Public unsigned requests, reviews and completed signature responses can remain in memory across suspension. The password and risk acknowledgement cannot. Each new signing task requires its own password. The final signature response does not imply broadcast or confirmation.
 
@@ -126,6 +128,8 @@ Restore has two steps: enter and validate the phrase, then set a wallet password
 
 The import screen's **SLIP-39** tab (BIP39 is the default) takes a SLIP-39 backup with a single share — 20 or 33 words, such as a Trezor single-share backup. The SLIP-0039 wordlist, its RS1024 checksum and the Feistel decryption are implemented natively and checked against the official vectors; the master secret is used as the BIP32 seed, as Trezor does. Words typed under the wrong tab are named (“These words are a SLIP-39 backup. Choose SLIP-39 above to import it.”, and the reverse) rather than reported as invalid. One share of a backup that needs several is refused with that reason; nothing is derived from it. The optional passphrase opens a Trezor hidden wallet and is limited to printable ASCII, as on Trezor, so the same characters give the same wallet everywhere. The backup page shows the share's words and its QR code with the same concealment as a BIP39 phrase; Recovery Cards are not offered for a SLIP-39 share, whose words are not a BIP39 phrase; its page carries a note that only a wallet supporting SLIP-39 can restore it, and its Security Tips leave out the cards tip.
 
+Dice rolls, passphrases and wallet passwords start concealed. A slashed eye means hidden and an open eye means visible. Each control names the next action for accessibility. Leaving the foreground conceals them again.
+
 The passphrase fields are kept away from iOS AutoFill. A passphrase that iOS generated (“Use Strong Password?”) would open a different, empty wallet and be saved to the synced keychain. On iOS 26 an empty content type with empty password rules no longer prevented that sheet on the import screen, so the fields being set use the one-time-code content type, for which iOS never generates a password. A UI test types into both the BIP39 and the SLIP-39 passphrase field and fails if the sheet takes the focus.
 
 The backup check (creation Step 3) shows every position with its word masked, except four random blanks (five for 18 words or more). The blanks’ words are offered as shuffled chips, never in answer order, and must be placed back in order; tapping a filled blank removes its word. Correctness is evaluated for the whole check only, and is not encoded in chip labels or accessibility identifiers. A wrong attempt clears the placements and keeps the same blanks and chip order. Backgrounding and screenshots also clear placements. The chips are real phrase words, so this screen is not safe to photograph merely because most words are masked.
@@ -136,11 +140,17 @@ The app observes `UIApplication.userDidTakeScreenshotNotification` on active rec
 
 Screen recording or mirroring can trigger a lock and privacy cover. A background cover reduces exposure in the application switcher. These controls do not prevent every screenshot, external camera, accessibility capture, or observation before the screen is covered. iOS has no general public API that reliably prohibits user screenshots of arbitrary application content. See [Apple's screenshot notification API](https://developer.apple.com/documentation/uikit/uiapplication/userdidtakescreenshotnotification).
 
-The app has no network monitor, reachability probe, network status indicator or standing connectivity warning. Network isolation advice appears in onboarding. No HTTP/RPC client, remote content, analytics or network-capable JavaScript bridge is exposed. Static token metadata/icons are bundled and selected by chain plus address, never by symbol alone. A known registry entry does not verify current on-chain behavior. The Terms of Use and Privacy Policy ship as bundled text and are read inside the app, so nothing opens a browser. The only exit to another app is the camera-permission button, which opens iOS Settings.
+## Local network warning
+
+[NetworkSafety.swift](../BitToolSigner/Services/NetworkSafety.swift) subscribes to [NWPathMonitor](https://developer.apple.com/documentation/network/nwpathmonitor) on the main queue while the app is in the foreground. It consumes the path status without an endpoint, probe, request, network identifier or connection history. A [satisfied path](https://developer.apple.com/documentation/network/nwpath/status-swift.enum/satisfied) shows a persistent warning on app screens. It can include Wi-Fi, cellular, Ethernet and other paths. It is not a test of Internet access.
+
+The app asks for confirmation before phrase generation, entering the import form and authorizing each signature. It checks again when processing an import and saving a wallet or resetting its password. A previous setup confirmation is valid only within the flow for that specific path observation. A new path update or suspension invalidates it. An unknown or connection-required path also requires confirmation. The app stops monitoring in the background and starts fresh on return. A reported unavailable path allows normal offline use. Status can lag or reflect app-specific restrictions. A missing warning does not establish physical isolation. Check the device yourself.
+
+Network isolation advice also appears in onboarding. No HTTP/RPC client, remote content, analytics or network-capable JavaScript bridge is exposed. Static token metadata/icons are bundled and selected by chain plus address, never by symbol alone. A known registry entry does not verify current on-chain behavior. The Terms of Use and Privacy Policy ship as bundled text and are read inside the app, so nothing opens a browser. The only exit to another app is the camera-permission button, which opens iOS Settings.
 
 For the 2026-09-21 bundle, an in-memory rebuild produced the same SHA-256 and confirmed that ethers fetch/provider modules contribute no code to the delivered output. The manifest's input list includes source files inspected during bundling; it does not mean those files survived tree-shaking. The JavaScriptCore host supplies native entropy without network interfaces. This is a property of the audited implementation, not an OS-level networking prohibition.
 
-The iOS wireless-data authorization dialog is controlled by the OS. Removing automatic networking APIs addresses the app-controlled startup path; suppression of that dialog must still be verified on affected physical hardware. Denying network access does not prevent local wallet creation, derivation, QR handling, or signing. User-selected Files/share providers may use their own network services; this is separate from BitTool Signer's local signing operations. Other software on the device can still use networking when enabled.
+The iOS wireless-data authorization dialog is controlled by the OS. The behaviour of this dialog with the path monitor must be verified on affected physical hardware. Denying network access does not prevent local wallet creation, derivation, QR handling, or signing. User-selected Files/share providers may use their own network services; this is separate from BitTool Signer's local signing operations. Other software on the device can still use networking when enabled.
 
 ## Validation and release requirements
 

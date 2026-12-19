@@ -6,6 +6,7 @@ struct SignatureResultView: View {
     @State private var exporting = false
     @State private var exportError: String?
     @State private var appeared = false
+    @State private var displayedPayload: QRPayloadView?
 
     var body: some View {
         ScrollView {
@@ -24,7 +25,9 @@ struct SignatureResultView: View {
                 }
                 .padding(.top, 8)
                 if !store.signatureFrames.isEmpty {
-                    QRCodeView(frames: store.signatureFrames, maxSide: 340)
+                    SignatureQRCode(frames: store.signatureFrames, isPSBT: store.signaturePayload?.isPSBT == true,
+                                    maxSide: 340, displayedPayload: $displayedPayload)
+                        .id(store.signatureFrames)
                 }
                 if let review = store.review {
                     HStack(spacing: 12) {
@@ -75,10 +78,10 @@ extension SignatureResultView {
     /// main action bar: Done is the one primary action.
     private var resultDetails: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let view = store.signaturePayload {
+            if let view = displayedPayload ?? store.signaturePayload {
                 DetailLine(label: "Format", value: view.summary, monospaced: false)
                 PayloadDisclosure(verbatim: view.title, text: view.text,
-                                  notes: view.isPSBT ? ["psbt_base64 is the exact PSBT this QR code carries; decoded is read from it for reference."] : [],
+                                  notes: view.isPSBT ? [String(localized: "psbt_base64 is the exact PSBT this QR code carries; decoded is read from it for reference.", bundle: AppText.bundle)] : [],
                                   identifier: "signature.payload")
                 Divider()
             }

@@ -76,6 +76,19 @@ enum ReviewText {
     /// them, except the category that ends a known-contract line:
     /// "Raydium AMM v4 — Raydium · dex" keeps its names and translates "dex".
     static func detailValue(label: String, value: String, translate: Lookup = translation(of:)) -> String {
+        // Translate only engine-defined values in their expected fields.
+        let leaf = label.components(separatedBy: " · ").last?.components(separatedBy: ": ").last ?? label
+        if leaf == "Action" || leaf == "Conditional" ||
+            (["Recipient", "Payer", "Amount", "Input amount", "Allowance", "Source token account",
+              "Destination token account", "Deadline", "Expiration (UTC)"].contains(leaf) &&
+             ["Caller", "Router balance", "Full debt", "Unlimited", "Not decoded", "Immediately", "Prepaid input", "None"].contains(value)) {
+            return translate(value) ?? value
+        }
+        if label.hasPrefix("Output "), label.hasSuffix(" ownership"),
+           value.hasPrefix("m/") || value.hasPrefix("P2WSH · ") {
+            let message = "Change returns to your wallet"
+            return (translate(message) ?? message) + "\n" + value
+        }
         guard knownContractLabels.contains(where: { label == $0 || label.hasSuffix(" · " + $0) }),
               let dot = value.range(of: " · ", options: .backwards) else { return value }
         return String(value[..<dot.lowerBound]) + " · " + category(String(value[dot.upperBound...]), translate: translate)

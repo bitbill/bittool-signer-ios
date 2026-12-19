@@ -43,14 +43,14 @@ function stringLiterals(source) {
   return out;
 }
 
-/** Every whole-sentence warning the engine can write. Fragments of a warning
- * built by concatenation are left out: they are translated as templates. */
+/** Whole sentences and templates with simple interpolated values. Branches
+ * and fragments are checked separately against the rendered review corpus. */
 function engineWarnings() {
   const found = new Set();
   const files = ['protocols.js', ...readdirSync(new URL('../src', import.meta.url)).filter(f => f.endsWith('.js')).map(f => 'src/' + f)];
   for (const name of files) {
     const text = readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-    for (const match of text.matchAll(/warnings(?:\.push|\.unshift)\s*\(/g))
+    for (const match of text.matchAll(/warnings(?:\.push|\.unshift|\.add)\s*\(/g))
       for (const literal of stringLiterals(callArguments(text, match.index + match[0].length - 1))) found.add(literal);
     for (const match of text.matchAll(/warnings\s*[:=]\s*\[/g)) {
       let depth = 0, i = match.index + match[0].length - 1, quote = null, escaped = false, end = i;
@@ -66,19 +66,25 @@ function engineWarnings() {
   }
   // A complete sentence: starts like one and ends like one. The rest are pieces
   // the engine concatenates with a value, and those travel as `%@` templates.
-  return [...found].filter(s => s.length > 12 && s.includes(' ') && !s.includes('${')
+  return [...found].map(s => s.replace(/\$\{[\w.]+\}/g, '%@'))
+    .filter(s => s.length > 12 && s.includes(' ') && !s.includes('${')
     && /^[A-Z]/.test(s) && '.)”’'.includes(s.trim().at(-1)));
 }
 
 test('Every warning the engine can write has a translation key', () => {
   const keys = new Set(JSON.parse(readFileSync(new URL('../data/interface-strings.json', import.meta.url), 'utf8')));
-  const missing = engineWarnings().filter(w => !keys.has(w));
+  const warnings = engineWarnings();
+  // ReviewText's template matcher accepts both kinds of apostrophe.
+  const templates = new Set([...keys].filter(k => k.includes('%@')).map(k => k.replaceAll('’', "'")));
+  const missing = warnings.filter(w => w.includes('%@')
+    ? !templates.has(w.replaceAll('’', "'")) : !keys.has(w));
   assert.deepEqual(missing, [],
     `${missing.length} engine warning(s) would reach people in English. Add them to ` +
     `engine/data/interface-strings.json and every translations/*.json, then re-run ` +
     `scripts/write-localizations.py:\n` + missing.map(w => '  ' + w).join('\n'));
   // Guard the guard: if the scan ever stops finding warnings, this test is a no-op.
-  assert.ok(engineWarnings().length > 60, 'the warning scan found suspiciously few sentences');
+  assert.ok(warnings.length > 60, 'the warning scan found suspiciously few sentences');
+  assert.ok(warnings.includes('HIGH RISK: Invalid Seaport order type %@.'), 'the scan must cover dynamic warnings');
 });
 
 test('Every translation keeps the placeholders its English has', () => {

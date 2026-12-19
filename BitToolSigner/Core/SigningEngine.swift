@@ -9,7 +9,12 @@ struct SigningEngineError: LocalizedError, Sendable {
     /// Translated as the interface draws it, the same way a review warning is:
     /// the engine has no locale, so its sentences are keys. Falls back to the
     /// English when a language has no entry.
-    var errorDescription: String? { ReviewText.sentence(message) }
+    var errorDescription: String? {
+        if code == "PREVOUT" {
+            return String(localized: "To verify the fee, import a full PSBT file that includes the previous transactions (nonWitnessUtxo).", bundle: AppText.bundle)
+        }
+        return ReviewText.sentence(message)
+    }
 }
 
 /// One JavaScriptCore VM with the bundled engine and native entropy installed.
@@ -124,7 +129,7 @@ actor SigningEngine: IncrementalQREngine {
         "mnemonic", "capabilities",
         "derivePublicIndex", "derivePublicAddresses", "createPublicPairing", "createWalletPairing",
         "signKhV2",
-        "decodeQR", "decodePayload", "review", "resolveSigningPlan", "signPlanTask", "encodeResponse",
+        "decodeQR", "decodePayload", "review", "resolveSigningPlan", "signPlanTask", "encodeResponse", "reframePSBT",
     ]
     /// Trusted local public inputs only.
     private static let warmOperations: Set<String> = ["derivePublicAddresses", "createPublicPairing", "createWalletPairing"]
@@ -171,7 +176,7 @@ actor SigningEngine: IncrementalQREngine {
     func beginScanSession() async throws {
         scanContext = nil
         let context = try makeContext()
-        _ = try context.call(requestJSON("scanBegin", [:]))
+        _ = try context.call(requestJSON("scanBegin", ["allowPreviousTransaction": true]))
         scanContext = context
     }
 

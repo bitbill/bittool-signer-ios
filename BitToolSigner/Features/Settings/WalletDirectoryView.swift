@@ -45,12 +45,13 @@ struct WalletDirectoryView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(wallet.name).font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(wallet.platforms).font(.caption).foregroundStyle(.secondary)
+                    Text(wallet.localizedPlatforms).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 SupportBadge(support: wallet.support)
             }
+            if wallet.needsSparrowNote { SparrowCompatibilityNote() }
             CopyableText(text: wallet.site, label: "Copy address")
         }
         .padding(.vertical, 4)

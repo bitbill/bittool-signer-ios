@@ -1,6 +1,6 @@
 # Verification for this handoff package
 
-Regenerated 15 November 2026 against the current code. This package only produces BitTool Wallet
+Regenerated 19 December 2026 with the 1.3.1 code. This package only produces BitTool Wallet
 development documentation and public interoperability data; it does not modify the BitTool
 Signer app or its signing engine.
 
@@ -14,7 +14,7 @@ Signer app or its signing engine.
 >
 > **Regenerated, 18 October 2026.** The earlier version of this package described the
 > pre-Revision-9 pairing payload: three account xpubs plus a single Solana address, 755 inner
-> CBOR bytes. The shipping format now exports **seven accounts** — four Bitcoin script types,
+> CBOR bytes. The October format exported **seven accounts** — four Bitcoin script types,
 > EVM, TRON — and **three Solana addresses**. The fixtures and the baseline below have been
 > regenerated from current code. A receiving implementation built against the old numbers will
 > not interoperate.
@@ -24,8 +24,7 @@ Signer app or its signing engine.
 1. Read the reference `BitTool Signer_Wallet_Level_QR_Pairing_v1_v2.md` against the current
    `protocols.js`, public index, resolver, the four chain signing implementations and their
    tests.
-2. Ran `node --test test/wallet-pairing.test.mjs test/kh2.test.mjs test/solana-lookup-tables.test.mjs test/protocols.test.js`:
-   **37 passed / 0 failed / 0 skipped.** The full engine suite is 238/238.
+2. The full engine suite passed all 310 tests, including pairing, multisig change and Bitcoin QR handoff.
 3. Ran `generate-fixtures.mjs`: wallet-level UR reassembly out of order, inner and outer CBOR
    bytes consistent; **9 real signing round-trip samples passed.**
 4. Each sample goes through public account location and a fixed signing task, decodes the
@@ -42,19 +41,19 @@ Signer app or its signing engine.
 ```text
 Wallet pairing protocol: 2
 Current mode field: full
-BTC: four account xpubs (p2wpkh, p2tr, p2sh-p2wpkh, p2pkh)
+BTC: four single-sig account xpubs plus the btc-ms account xpub (BIP48 P2WSH)
 EVM / TRON: account xpubs
 SOL: three explicit addresses (standard, trust, legacy), index 0
 Wallet identity: khSig over "OwnbitAuth:v2:epoch=1", key m/44'/0'/0'/0/1000000000
 Identity address: 1N8ju3BdMHttCNBJ4d8v3eCrpzdLk1m9Vo
-Inner CBOR bytes: 1666
+Inner CBOR bytes: 1869
 BC-UR frames: 5 (fragmentLength 400)
 Inner CBOR SHA-256:
-cc911414877a3b544b90f6c8ac794c76197015b60c00002d12577608473894ef
+2eec70e9896c51a9337aef816985fab71f6a99ff5d8a39f0296c6b74d2bb9dc6
 
-BitToolSigner/Resources/signer.js bytes: 1194055
+BitToolSigner/Resources/signer.js bytes: 1233670
 Bundle SHA-256:
-a163698b989f2b0095d45ac12c6e482adf9d2433999e4ffe63cc69a997d89eee
+14130aef8ab209ea7e36f8a888d8dae6b96b8ee92537ac1967ec12cf77037d90
 ```
 
 The exact generation time, each source file's digest and the runtime versions are in

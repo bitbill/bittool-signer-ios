@@ -1,4 +1,5 @@
-import { Transaction, NETWORK, getInputType, OutScript, p2tr } from '@scure/btc-signer';
+import { Transaction, NETWORK, RawTx, getInputType, OutScript, p2tr } from '@scure/btc-signer';
+import { RawPSBTV0, RawPSBTV2 } from '@scure/btc-signer/psbt.js';
 import { getPrevOut } from '@scure/btc-signer/transaction.js';
 import { tapLeafHash } from '@scure/btc-signer/payment.js';
 import { hash160, taprootTweakPrivKey, tagSchnorr, compareBytes } from '@scure/btc-signer/utils.js';
@@ -7,6 +8,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { randomBytes } from '@noble/hashes/utils.js';
 import { check, field, reviewResult, fromBase64, toBase64, bytesToHex, hexToBytes, decimal, equal, concat } from './util.js';
 import { validatePath } from './keys.js';
+import { verifiedMultisig } from './bitcoin-change.js';
+import { BITCOIN_PROFILES } from './public-index.js';
 
 /** A fee this large is worth a second look whatever the payment is: 0.01 BTC. */
 const HIGH_FEE_ABSOLUTE=1000000n;
@@ -129,6 +132,30 @@ function verifySignatures(parsed,index) {
     check(schnorr.verify(sig.slice(0,64),signatureDigest(parsed,index,sighash,leaf),pubKey),'SIGNATURE','Existing Taproot script signature is invalid.');
   }
 }
+// Camera only. A compact SegWit PSBT is never signable by itself. Keep the
+// original maps until a second scan supplies the transaction they reference.
+export function missingPreviousTransaction(psbt) {
+  const opts = { strictPrevoutValidation: false, unknown: 'ignore', proprietary: 'ignore' };
+  const tx = Transaction.fromPSBT(psbt, opts);
+  if (tx.inputsLength !== 1) return;
+  const input = tx.getInput(0);
+  if (input.nonWitnessUtxo || !input.witnessUtxo || getInputType(input).txType !== 'segwit') return;
+  return {
+    txid: bytesToHex(input.txid),
+    complete(raw) {
+      const codec = tx.opts.PSBTVersion === 2 ? RawPSBTV2 : RawPSBTV0;
+      const maps = codec.decode(psbt);
+      maps.inputs[0].nonWitnessUtxo = RawTx.decode(raw);
+      const full = codec.encode(maps);
+      // The PSBT parser validates the parent's non-witness txid, output index,
+      // amount and script against the existing outpoint and witnessUtxo.
+      const verified = Transaction.fromPSBT(full, opts);
+      check(equal(verified.unsignedTx, tx.unsignedTx), 'PREVOUT', 'Signing request differs from its original PSBT payload');
+      return full;
+    }
+  };
+}
+
 export function parseBitcoin(request) {
   check(!request.network||request.network==='mainnet','NETWORK','Unsupported network');
   // scure's "ignore" retains unknown/proprietary fields; "strip" deletes them.
@@ -158,6 +185,7 @@ export function parseBitcoin(request) {
   }
   if(witnessOnly){check(inputTypes.every(t=>t==='taproot'),'PREVOUT','Witness-only amounts are accepted only in all-Taproot transactions, whose signatures bind all input amounts.');warnings.push('Input amounts are supplied by the coordinator. Taproot ALL/DEFAULT commits every input amount; incorrect values invalidate the signature.');}
   for(let i=0;i<tx.inputsLength;i++)verifySignatures(parsed,i);
+  parsed.multisig = verifiedMultisig(request, parsed);
   for(let i=0;i<tx.outputsLength;i++) {
     const output=tx.getOutput(i);check(output.amount>=0n&&output.amount<=2100000000000000n,'AMOUNT','Invalid Bitcoin output amount.');
     let address;try{address=tx.getOutputAddress(i,NETWORK);}catch{}
@@ -209,7 +237,19 @@ export function psbtSummary(bytes) {
 }
 export function signBitcoin(request,seed,root,task) {
   const p=parseBitcoin(request),before=p.tx.unsignedTx;
-  const targets=task?.targets??p.selectors.filter(s=>s.masterFingerprint===root.fingerprint.toString(16).padStart(8,'0'));
+  let targets=task?.targets??p.selectors.filter(s=>s.masterFingerprint===root.fingerprint.toString(16).padStart(8,'0'));
+  if (p.multisig) {
+    const account = root.derive(BITCOIN_PROFILES['multisig-native']);
+    try {
+      check(p.multisig.xpubs.includes(account.publicExtendedKey), 'SIGNER', 'No matching wallet');
+      if (!task) targets = p.multisig.inputPaths.map((path, inputIndex) => {
+        const child = root.derive(path);
+        try { return { path, inputIndex, publicKey: bytesToHex(child.publicKey) }; }
+        finally { child.wipePrivateData(); }
+      });
+      check(targets.every(t => p.multisig.inputPaths[t.inputIndex] === t.path), 'SIGNER', 'Signing key does not satisfy the committed input script.');
+    } finally { account.wipePrivateData(); }
+  }
   check(Array.isArray(targets)&&targets.length>0&&targets.length<=200,'SIGNER','No unsigned input belongs to this wallet. Correct derivation metadata or a matched signing task is required.');
   const signed=new Set();
   for(const target of targets) {

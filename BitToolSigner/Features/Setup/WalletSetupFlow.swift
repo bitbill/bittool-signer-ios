@@ -42,7 +42,8 @@ struct WalletSetupFlow: View {
                 .transition(.opacity)
             }
         }
-        .interactiveDismissDisabled(model.hasDraftSecrets || model.busy || model.created != nil)
+        .networkBanner()
+        .interactiveDismissDisabled(model.hasDraftSecrets || model.busy || model.created != nil || model.path.contains(.dice))
         .confirmationDialog("Discard this wallet?", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Discard", role: .destructive) { model.clearSecrets(); dismiss() }
             Button("Keep Editing", role: .cancel) {}
@@ -70,6 +71,10 @@ struct WalletSetupFlow: View {
 
     @ViewBuilder private func destination(_ step: WalletSetupModel.Step) -> some View {
         switch step {
+        case .dice:
+            if let rolls = model.rolls {
+                DiceEntryStep(model: model, rolls: rolls).toolbar { cancelItem(pushed: true) }
+            }
         case .backup: BackupPhraseStep(model: model).toolbar { cancelItem(pushed: true) }
         case .verify: VerifyBackupStep(model: model).toolbar { cancelItem(pushed: true) }
         case .password: SetPasswordStep(model: model).toolbar { cancelItem(pushed: true) }
@@ -126,6 +131,8 @@ private struct SetupScaffold<Content: View, Footer: View>: View {
 private struct CreateWalletStep: View {
     @ObservedObject var model: WalletSetupModel
     @EnvironmentObject private var store: AppStore
+    @State private var createRequested = false
+    @State private var showingMethods = false
 
     var body: some View {
         SetupScaffold(step: 1, total: 4, title: "Create a Wallet",
@@ -153,18 +160,39 @@ private struct CreateWalletStep: View {
             PassphraseOptions(model: model)
         } footer: {
             if let error = model.error { Callout(verbatim: error, tone: .danger) }
-            Button { model.startCreate(store: store) } label: {
-                ActionLabel("Create Recovery Phrase", busy: model.busy)
+            SecurityTipsButton(topic: .generation) { showingMethods = true }
+                .disabled(model.busy)
+            Button { createRequested = true } label: {
+                ActionLabel("Random (Recommended)", busy: model.busy)
             }
             .prominentAction()
             .disabled(model.busy || model.trimmedName.isEmpty || !model.passphraseValid)
             .accessibilityIdentifier("setup.create")
+            Button { model.beginDice() } label: {
+                ActionLabel("Physical Dice (Advanced)", systemImage: "die.face.5", prominent: false)
+            }
+            .secondaryAction()
+            .disabled(model.busy || model.trimmedName.isEmpty || !model.passphraseValid)
+            .accessibilityIdentifier("setup.dice")
         }
         .navigationTitle("New Wallet")
+        .sheet(isPresented: $showingMethods) {
+            SecurityTipsSheet(topic: .generation)
+                .networkBanner()
+                .presentationBackground(Palette.background)
+        }
+        .confirmNetworkRisk(requested: $createRequested) { approval in
+            model.networkApproval = approval
+            model.startCreate(store: store)
+        }
     }
 }
 
 private struct ImportWalletStep: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var entryRequested = false
+    @State private var entryAllowed = false
+    @State private var importRequested = false
     @ObservedObject var model: WalletSetupModel
     @EnvironmentObject private var store: AppStore
     @State private var scanning = false
@@ -193,7 +221,7 @@ private struct ImportWalletStep: View {
             PassphraseOptions(model: model)
         } footer: {
             if let error = model.error { Callout(verbatim: error, tone: .danger) }
-            Button { model.startImport(store: store) } label: {
+            Button { phraseFocused = false; importRequested = true } label: {
                 ActionLabel("Continue", busy: model.busy)
             }
             .prominentAction()
@@ -201,6 +229,18 @@ private struct ImportWalletStep: View {
             .accessibilityIdentifier("setup.import")
         }
         .navigationTitle("Import Wallet")
+        .disabled(!entryAllowed)
+        .task(id: store.securityEpoch) {
+            if !entryAllowed { entryRequested = true }
+        }
+        .confirmNetworkRisk(requested: $entryRequested, onCancel: { dismiss() }) { approval in
+            model.networkApproval = approval
+            entryAllowed = true
+        }
+        .confirmNetworkRisk(requested: $importRequested, previous: model.networkApproval) { approval in
+            model.networkApproval = approval
+            model.startImport(store: store)
+        }
         .onChange(of: model.importFormat) { _, _ in model.error = nil }
         .toolbar {
             // BIP39 or SLIP-39, as Ownbit's import screen has them. BIP39 first:
@@ -218,6 +258,7 @@ private struct ImportWalletStep: View {
                 Button { scanError = nil; scanning = true } label: {
                     Label("Scan Recovery QR", systemImage: "qrcode.viewfinder")
                 }
+                .disabled(!entryAllowed)
             }
             // Word completions sit directly above the keyboard, like QuickType.
             ToolbarItemGroup(placement: .keyboard) {
@@ -243,7 +284,7 @@ private struct ImportWalletStep: View {
                     model.importFormat = .slip39
                     model.applyScanned(phrase: share); scanning = false
                 } else {
-                    scanError = "This QR code does not contain a recovery phrase."
+                    scanError = String(localized: "This QR code does not contain a recovery phrase.", bundle: AppText.bundle)
                 }
             }
         }
@@ -287,9 +328,9 @@ private struct PassphraseOptions: View {
             .accessibilityIdentifier("setup.usePassphrase")
             if model.usePassphrase {
                 VStack(spacing: 12) {
-                    PasswordField(slip39 ? .slip39Passphrase : .passphrase, text: $model.passphrase, isNew: true, revealable: true)
+                    PasswordField(slip39 ? .slip39Passphrase : .passphrase, text: $model.passphrase, isNew: true)
                         .focused($focus, equals: .passphrase).submitLabel(.next).onSubmit { focus = .confirmation }
-                    PasswordField(.confirmPassphrase, text: $model.passphraseConfirmation, isNew: true, revealable: true)
+                    PasswordField(.confirmPassphrase, text: $model.passphraseConfirmation, isNew: true)
                         .focused($focus, equals: .confirmation).submitLabel(.done).onSubmit { focus = nil }
                 }
                 Callout("Each passphrase opens a different wallet. Back it up separately: the recovery phrase alone cannot restore this wallet. It is not your wallet password.",
@@ -331,7 +372,7 @@ private struct BackupPhraseStep: View {
             }
         }
         .navigationTitle("Recovery Phrase")
-        .sheet(isPresented: $showingTips) { SecurityTipsSheet() }
+        .sheet(isPresented: $showingTips) { SecurityTipsSheet().networkBanner() }
     }
 }
 
@@ -368,6 +409,7 @@ private struct VerifyBackupStep: View {
 }
 
 private struct SetPasswordStep: View {
+    @State private var saveRequested = false
     private enum Field: Hashable { case password, confirmation }
     @ObservedObject var model: WalletSetupModel
     @EnvironmentObject private var store: AppStore
@@ -408,7 +450,7 @@ private struct SetPasswordStep: View {
             if let error = model.error { Callout(verbatim: error, tone: .danger) }
             Button {
                 focus = nil
-                if resetting != nil { model.resetPassword(store: store) } else { model.createWallet(store: store) }
+                saveRequested = true
             } label: {
                 ActionLabel(resetting != nil ? "Reset Password"
                             : model.intent == .create ? "Create Wallet" : "Import Wallet", busy: model.busy)
@@ -418,6 +460,9 @@ private struct SetPasswordStep: View {
             .accessibilityIdentifier("setup.finish")
         }
         .navigationTitle(resetting == nil ? "Password" : "Reset Password")
+        .confirmNetworkRisk(requested: $saveRequested, previous: model.networkApproval) { _ in
+            if resetting != nil { model.resetPassword(store: store) } else { model.createWallet(store: store) }
+        }
         .navigationBarBackButtonHidden(model.busy)
         .task { model.checkForExistingWallet(store: store) }
     }

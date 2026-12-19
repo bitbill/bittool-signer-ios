@@ -27,7 +27,7 @@ mkdir -p "$OUT"
 
 # Every tracked file, hashed in a fixed order, so two people comparing two
 # manifests compare the same list in the same sequence.
-git ls-files -z | sort -z | xargs -0 shasum -a 256 > "$OUT/SHA256SUMS.txt"
+git ls-files -z | LC_ALL=C sort -z | xargs -0 shasum -a 256 > "$OUT/SHA256SUMS.txt"
 MANIFEST_HASH=$(shasum -a 256 "$OUT/SHA256SUMS.txt" | cut -d' ' -f1)
 SHIPPED=$(shasum -a 256 "$BUNDLE" | cut -d' ' -f1)
 FILES=$(git ls-files | wc -l | tr -d ' ')
